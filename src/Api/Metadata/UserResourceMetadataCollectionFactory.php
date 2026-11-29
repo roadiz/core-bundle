@@ -13,10 +13,10 @@ use RZ\Roadiz\CoreBundle\Entity\User;
  * User item operations are declared in each project config/api_resources YAML. Whatever their
  * security expression, a super admin User item can only be read by a super admin.
  */
-final readonly class UserResourceMetadataCollectionFactory implements ResourceMetadataCollectionFactoryInterface
+final class UserResourceMetadataCollectionFactory implements ResourceMetadataCollectionFactoryInterface
 {
     public function __construct(
-        private ResourceMetadataCollectionFactoryInterface $decorated,
+        private readonly ResourceMetadataCollectionFactoryInterface $decorated,
     ) {
     }
 
@@ -65,6 +65,6 @@ final readonly class UserResourceMetadataCollectionFactory implements ResourceMe
             $security
         ) ?? $security;
 
-        return \sprintf("(%s) and (not object.isSuperAdmin() or is_granted('ROLE_SUPERADMIN'))", $security);
+        return sprintf("(%s) and (not object.isSuperAdmin() or is_granted('ROLE_SUPERADMIN'))", $security);
     }
 }
