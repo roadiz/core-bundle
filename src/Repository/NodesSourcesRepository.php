@@ -237,6 +237,9 @@ class NodesSourcesRepository extends StatusAwareRepository
              */
             $qb->andWhere($qb->expr()->lte(static::NODE_ALIAS.'.status', ':node_status'));
             $qb->setParameter('node_status', NodeStatus::PUBLISHED);
+            if (true !== $this->isDisplayingNotPublishedNodes()) {
+                $this->previewChrootResolver?->restrictQueryBuilder($qb, static::NODE_ALIAS, $prefix.'.publishedAt');
+            }
 
             return $qb;
         }
@@ -644,10 +647,10 @@ class NodesSourcesRepository extends StatusAwareRepository
 
         if (count($nodeSourceClasses) > 0) {
             $qb->andWhere($qb->expr()->orX(
-                ...array_map(
+                ...array_values(array_map(
                     fn (string $nodeSourceClass) => $qb->expr()->isInstanceOf(static::NODESSOURCES_ALIAS, $nodeSourceClass),
                     $nodeSourceClasses
-                )
+                ))
             ));
         }
 
