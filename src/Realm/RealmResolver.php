@@ -10,15 +10,15 @@ use RZ\Roadiz\CoreBundle\Entity\Node;
 use RZ\Roadiz\CoreBundle\Entity\Realm;
 use RZ\Roadiz\CoreBundle\Model\RealmInterface;
 use RZ\Roadiz\CoreBundle\Security\Authorization\Voter\RealmVoter;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
+use Symfony\Bundle\SecurityBundle\Security;
 
-final readonly class RealmResolver implements RealmResolverInterface
+final class RealmResolver implements RealmResolverInterface
 {
     public function __construct(
-        private ManagerRegistry $managerRegistry,
-        private Security $security,
-        private CacheItemPoolInterface $cache,
+        private readonly ManagerRegistry $managerRegistry,
+        private readonly Security $security,
+        private readonly CacheItemPoolInterface $cache
     ) {
     }
 
@@ -27,7 +27,6 @@ final readonly class RealmResolver implements RealmResolverInterface
         if (null === $node) {
             return [];
         }
-
         return $this->managerRegistry->getRepository(Realm::class)->findByNode($node);
     }
 
@@ -36,7 +35,6 @@ final readonly class RealmResolver implements RealmResolverInterface
         if (null === $node) {
             return [];
         }
-
         return $this->managerRegistry->getRepository(Realm::class)->findByNodeWithSerializationGroup($node);
     }
 
@@ -48,7 +46,10 @@ final readonly class RealmResolver implements RealmResolverInterface
     public function denyUnlessGranted(RealmInterface $realm): void
     {
         if (!$this->isGranted($realm)) {
-            throw new UnauthorizedHttpException($realm->getChallenge(), 'WebResponse was denied by Realm authorization, check Www-Authenticate header');
+            throw new UnauthorizedHttpException(
+                $realm->getChallenge(),
+                'WebResponse was denied by Realm authorization, check Www-Authenticate header'
+            );
         }
     }
 
@@ -73,7 +74,7 @@ final readonly class RealmResolver implements RealmResolverInterface
      */
     private function resolveRealms(): array
     {
-        $cacheItem = $this->cache->getItem('realm_decisions_'.$this->getTokenCacheKey());
+        $cacheItem = $this->cache->getItem('realm_decisions_' . $this->getTokenCacheKey());
         if (!$cacheItem->isHit()) {
             $decisions = ['granted' => [], 'denied' => [], 'password' => []];
             foreach ($this->managerRegistry->getRepository(Realm::class)->findBy([]) as $realm) {
@@ -121,7 +122,6 @@ final readonly class RealmResolver implements RealmResolverInterface
             $cacheItem->expiresAfter(new \DateInterval('PT2H'));
             $this->cache->save($cacheItem);
         }
-
         return $cacheItem->get();
     }
 
@@ -134,7 +134,6 @@ final readonly class RealmResolver implements RealmResolverInterface
             $cacheItem->expiresAfter(new \DateInterval('PT2H'));
             $this->cache->save($cacheItem);
         }
-
         return $cacheItem->get();
     }
 }

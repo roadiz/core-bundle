@@ -16,7 +16,7 @@
                     <td class="content-block">
                         <h2>{{ 'the.email.of.your.account.%username%.was.changed.on.%site%.at.%date%'|trans({
                             '%username%': username,
-                            '%site%': meta.siteName,
+                            '%site%': site,
                             '%date%': changedAt|format_datetime('medium', 'short', locale=locale),
                         }, null, locale)|escape }}</h2>
                     </td>
