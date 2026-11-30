@@ -9,41 +9,50 @@ use League\Flysystem\FilesystemOperator;
 use Psr\Log\LoggerInterface;
 use RZ\Roadiz\CoreBundle\Document\DocumentFactory;
 use RZ\Roadiz\CoreBundle\Document\Message\AbstractDocumentMessage;
+use RZ\Roadiz\CoreBundle\Document\Message\DocumentPdfMessage;
 use RZ\Roadiz\CoreBundle\Document\PrivateDocumentFactory;
 use RZ\Roadiz\Documents\Events\DocumentCreatedEvent;
 use RZ\Roadiz\Documents\Models\DocumentInterface;
 use RZ\Roadiz\Documents\Models\HasThumbnailInterface;
 use Symfony\Component\HttpFoundation\File\File;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
+#[AsMessageHandler(handles: DocumentPdfMessage::class)]
 final class DocumentPdfMessageHandler extends AbstractLockingDocumentMessageHandler
 {
     public function __construct(
         private readonly DocumentFactory $documentFactory,
         private readonly EventDispatcherInterface $eventDispatcher,
+        LockFactory $lockFactory,
         ManagerRegistry $managerRegistry,
         LoggerInterface $messengerLogger,
         FilesystemOperator $documentsStorage,
-        private readonly PrivateDocumentFactory $privateDocumentFactory
+        private readonly PrivateDocumentFactory $privateDocumentFactory,
     ) {
-        parent::__construct($managerRegistry, $messengerLogger, $documentsStorage);
+        parent::__construct($lockFactory, $managerRegistry, $messengerLogger, $documentsStorage);
     }
 
-    /**
-     * @param  DocumentInterface $document
-     * @return bool
-     */
+    #[\Override]
     protected function supports(DocumentInterface $document): bool
     {
-        return $document->isLocal() &&
-            $document->isPdf() &&
-            \class_exists('\Imagick') &&
-            \class_exists('\ImagickException');
+        return $document->isLocal()
+            && $document->isPdf()
+            && \class_exists('\Imagick')
+            && \class_exists('\ImagickException');
     }
 
+    #[\Override]
     protected function processMessage(AbstractDocumentMessage $message, DocumentInterface $document): void
     {
+        $mountPath = $document->getMountPath();
+
+        if (null === $mountPath) {
+            return;
+        }
+
         /*
          * This process requires document files to be locally stored!
          */
@@ -60,7 +69,7 @@ final class DocumentPdfMessageHandler extends AbstractLockingDocumentMessageHand
         if (false === $pdfPathResource) {
             throw new UnrecoverableMessageHandlingException('Cannot open temporary file for PDF thumbnail.');
         }
-        \stream_copy_to_stream($this->documentsStorage->readStream($document->getMountPath()), $pdfPathResource);
+        \stream_copy_to_stream($this->documentsStorage->readStream($mountPath), $pdfPathResource);
         \fclose($pdfPathResource);
 
         $this->extractPdfThumbnail($document, $pdfPath);
@@ -81,13 +90,13 @@ final class DocumentPdfMessageHandler extends AbstractLockingDocumentMessageHand
         if (false === $thumbnailPath) {
             throw new UnrecoverableMessageHandlingException('Cannot create temporary file for PDF thumbnail.');
         }
-        \rename($thumbnailPath, $thumbnailPath .= $document->getFilename() . '.jpg');
+        \rename($thumbnailPath, $thumbnailPath .= $document->getFilename().'.jpg');
 
         try {
             $im = new \Imagick();
             $im->setResolution(144, 144);
             // Use [0] to get first page of PDF.
-            if ($im->readImage($localPdfPath . '[0]')) {
+            if ($im->readImage($localPdfPath.'[0]')) {
                 $im->writeImages($thumbnailPath, false);
 
                 // A private PDF gets a private, never shared, thumbnail.
