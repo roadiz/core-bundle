@@ -16,9 +16,9 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  * unless it is used elsewhere: by a node-source, a tag, an attribute, a setting
  * or a custom form answer that is not being deleted.
  */
-final readonly class CustomFormAttachmentRemover
+final class CustomFormAttachmentRemover
 {
-    public function __construct(private EventDispatcherInterface $eventDispatcher)
+    public function __construct(private readonly EventDispatcherInterface $eventDispatcher)
     {
     }
 

@@ -17,15 +17,30 @@ use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
-final class SettingDocumentType extends AbstractType
+class SettingDocumentType extends AbstractType
 {
+    protected ManagerRegistry $managerRegistry;
+    protected AbstractDocumentFactory $documentFactory;
+    protected FilesystemOperator $documentsStorage;
+
+    /**
+     * @param ManagerRegistry $managerRegistry
+     * @param AbstractDocumentFactory $documentFactory
+     * @param FilesystemOperator $documentsStorage
+     */
     public function __construct(
-        private readonly ManagerRegistry $managerRegistry,
-        private readonly AbstractDocumentFactory $documentFactory,
-        private readonly FilesystemOperator $documentsStorage,
+        ManagerRegistry $managerRegistry,
+        AbstractDocumentFactory $documentFactory,
+        FilesystemOperator $documentsStorage
     ) {
+        $this->documentFactory = $documentFactory;
+        $this->managerRegistry = $managerRegistry;
+        $this->documentsStorage = $documentsStorage;
     }
 
+    /**
+     * {@inheritdoc}
+     */
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder->addModelTransformer(new CallbackTransformer(
@@ -39,7 +54,6 @@ final class SettingDocumentType extends AbstractType
                         return new File($this->documentsStorage->publicUrl($document->getMountPath()), false);
                     }
                 }
-
                 return null;
             },
             function ($file) {
@@ -59,12 +73,14 @@ final class SettingDocumentType extends AbstractType
                         return $document->getId();
                     }
                 }
-
                 return null;
             }
         ));
     }
 
+    /**
+     * {@inheritdoc}
+     */
     public function getParent(): ?string
     {
         return FileType::class;
