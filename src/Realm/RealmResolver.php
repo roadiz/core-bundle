@@ -12,32 +12,16 @@ use RZ\Roadiz\CoreBundle\Model\RealmInterface;
 use RZ\Roadiz\CoreBundle\Security\Authorization\Voter\RealmVoter;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException;
-use Symfony\Contracts\Service\ResetInterface;
 
-/**
- * getGrantedRealms()/getDeniedRealms()/hasRealms()/hasRealmsWithSerializationGroup()
- * memoize their result for the lifetime of this instance: the "app" cache pool is a
- * raw Redis adapter with no in-request layer in front of it, so without this, every
- * caller (NodesSourcesRepository now calls getDeniedRealms() on every query) would
- * pay a Redis round-trip each time instead of once. ResetInterface clears the memo
- * between requests/messages so long-lived Messenger workers don't serve stale grants
- * for the process lifetime.
- */
-final class RealmResolver implements RealmResolverInterface, ResetInterface
+final readonly class RealmResolver implements RealmResolverInterface
 {
-    private ?array $grantedRealms = null;
-    private ?array $deniedRealms = null;
-    private ?bool $hasRealms = null;
-    private ?bool $hasRealmsWithSerializationGroup = null;
-
     public function __construct(
-        private readonly ManagerRegistry $managerRegistry,
-        private readonly Security $security,
-        private readonly CacheItemPoolInterface $cache,
+        private ManagerRegistry $managerRegistry,
+        private Security $security,
+        private CacheItemPoolInterface $cache,
     ) {
     }
 
-    #[\Override]
     public function getRealms(?Node $node): array
     {
         if (null === $node) {
@@ -47,7 +31,6 @@ final class RealmResolver implements RealmResolverInterface, ResetInterface
         return $this->managerRegistry->getRepository(Realm::class)->findByNode($node);
     }
 
-    #[\Override]
     public function getRealmsWithSerializationGroup(?Node $node): array
     {
         if (null === $node) {
@@ -57,13 +40,11 @@ final class RealmResolver implements RealmResolverInterface, ResetInterface
         return $this->managerRegistry->getRepository(Realm::class)->findByNodeWithSerializationGroup($node);
     }
 
-    #[\Override]
     public function isGranted(RealmInterface $realm): bool
     {
         return $this->security->isGranted(RealmVoter::READ, $realm);
     }
 
-    #[\Override]
     public function denyUnlessGranted(RealmInterface $realm): void
     {
         if (!$this->isGranted($realm)) {
@@ -118,31 +99,21 @@ final class RealmResolver implements RealmResolverInterface, ResetInterface
             }
         }
 
-        $this->grantedRealms = $granted;
-        $this->deniedRealms = $denied;
-
         return ['granted' => $granted, 'denied' => $denied];
     }
 
-    #[\Override]
     public function getGrantedRealms(): array
     {
-        return $this->grantedRealms ?? $this->resolveRealms()['granted'];
+        return $this->resolveRealms()['granted'];
     }
 
-    #[\Override]
     public function getDeniedRealms(): array
     {
-        return $this->deniedRealms ?? $this->resolveRealms()['denied'];
+        return $this->resolveRealms()['denied'];
     }
 
-    #[\Override]
     public function hasRealms(): bool
     {
-        if (null !== $this->hasRealms) {
-            return $this->hasRealms;
-        }
-
         $cacheItem = $this->cache->getItem('app_has_realms');
         if (!$cacheItem->isHit()) {
             $hasRealms = $this->managerRegistry->getRepository(Realm::class)->countBy([]) > 0;
@@ -151,16 +122,11 @@ final class RealmResolver implements RealmResolverInterface, ResetInterface
             $this->cache->save($cacheItem);
         }
 
-        return $this->hasRealms = $cacheItem->get();
+        return $cacheItem->get();
     }
 
-    #[\Override]
     public function hasRealmsWithSerializationGroup(): bool
     {
-        if (null !== $this->hasRealmsWithSerializationGroup) {
-            return $this->hasRealmsWithSerializationGroup;
-        }
-
         $cacheItem = $this->cache->getItem('app_has_realms_with_serialization_group');
         if (!$cacheItem->isHit()) {
             $hasRealms = $this->managerRegistry->getRepository(Realm::class)->countWithSerializationGroup() > 0;
@@ -169,15 +135,6 @@ final class RealmResolver implements RealmResolverInterface, ResetInterface
             $this->cache->save($cacheItem);
         }
 
-        return $this->hasRealmsWithSerializationGroup = $cacheItem->get();
-    }
-
-    #[\Override]
-    public function reset(): void
-    {
-        $this->grantedRealms = null;
-        $this->deniedRealms = null;
-        $this->hasRealms = null;
-        $this->hasRealmsWithSerializationGroup = null;
+        return $cacheItem->get();
     }
 }
