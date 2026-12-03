@@ -18,9 +18,9 @@ use RZ\Roadiz\CoreBundle\Entity\CustomFormFieldAttribute;
  * nothing else uses them. Public documents may be used elsewhere: they are kept.
  */
 #[AsDoctrineListener(event: Events::preRemove)]
-final class CustomFormAttachmentRemoveSubscriber
+final readonly class CustomFormAttachmentRemoveSubscriber
 {
-    public function __construct(private readonly CustomFormAttachmentRemover $attachmentRemover)
+    public function __construct(private CustomFormAttachmentRemover $attachmentRemover)
     {
     }
 
