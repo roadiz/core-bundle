@@ -12,19 +12,12 @@ use RZ\Roadiz\CoreBundle\Entity\CustomForm;
 use RZ\Roadiz\CoreBundle\Entity\CustomFormAnswer;
 use RZ\Roadiz\CoreBundle\Entity\CustomFormFieldAttribute;
 use RZ\Roadiz\CoreBundle\Entity\Document;
-use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\Scheduler\Attribute\AsCronTask;
 
-#[AsCronTask(expression: '0 3 * * *', jitter: 120, arguments: '-n -q')]
-#[AsCommand(
-    name: 'custom-form-answer:prune',
-    description: 'Prune all custom-form answers older than custom-form retention time policy.',
-)]
 final class CustomFormAnswerPurgeCommand extends Command
 {
     public function __construct(
@@ -36,13 +29,14 @@ final class CustomFormAnswerPurgeCommand extends Command
         parent::__construct($name);
     }
 
-    #[\Override]
     protected function configure(): void
     {
-        $this->addOption('dry-run', 'd', InputOption::VALUE_NONE);
+        $this->setName('custom-form-answer:prune')
+            ->setDescription('Prune all custom-form answers older than custom-form retention time policy.')
+            ->addOption('dry-run', 'd', InputOption::VALUE_NONE)
+        ;
     }
 
-    #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);

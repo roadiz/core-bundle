@@ -49,8 +49,8 @@ final class NodesSourcesRepositoryRealmTest extends KernelTestCase
         $dispatcher = static::getContainer()->get(EventDispatcherInterface::class);
 
         $repository = $allStatuses
-            ? new AllStatusesNodesSourcesRepository($registry, $previewResolver, $dispatcher, $security)
-            : new NodesSourcesRepository($registry, $previewResolver, $dispatcher, $security);
+            ? new AllStatusesNodesSourcesRepository($registry, $previewResolver, $dispatcher, $security, null)
+            : new NodesSourcesRepository($registry, $previewResolver, $dispatcher, $security, null);
         $repository->setRealmResolver($realmResolver);
         /** @var NodeTypes $nodeTypes */
         $nodeTypes = static::getContainer()->get(NodeTypes::class);

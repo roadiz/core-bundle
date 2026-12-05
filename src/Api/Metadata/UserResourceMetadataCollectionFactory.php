@@ -8,11 +8,10 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Resource\Factory\ResourceMetadataCollectionFactoryInterface;
 use ApiPlatform\Metadata\Resource\ResourceMetadataCollection;
 use RZ\Roadiz\CoreBundle\Entity\User;
-use RZ\Roadiz\CoreBundle\Security\Authorization\Voter\UserVoter;
 
 /**
  * User item operations are declared in each project config/api_resources YAML. Whatever their
- * security expression, a super admin User item can only be read by a super admin, as UserVoter does.
+ * security expression, a super admin User item can only be read by a super admin.
  */
 final readonly class UserResourceMetadataCollectionFactory implements ResourceMetadataCollectionFactoryInterface
 {
@@ -21,7 +20,6 @@ final readonly class UserResourceMetadataCollectionFactory implements ResourceMe
     ) {
     }
 
-    #[\Override]
     public function create(string $resourceClass): ResourceMetadataCollection
     {
         $resourceMetadataCollection = $this->decorated->create($resourceClass);
@@ -59,11 +57,11 @@ final readonly class UserResourceMetadataCollectionFactory implements ResourceMe
     {
         /*
          * `object == user` compares the User entity with the token user, which is not an entity
-         * with JWT authentication: compare users through UserVoter instead.
+         * with JWT authentication: compare user identifiers instead (user is null when anonymous).
          */
         $security = preg_replace(
             '/(?<![\w.])(?:object\s*===?\s*user|user\s*===?\s*object)(?![\w.(\[])/',
-            \sprintf("is_granted('%s', object)", UserVoter::EDIT),
+            'object.getUserIdentifier() === user?.getUserIdentifier()',
             $security
         ) ?? $security;
 

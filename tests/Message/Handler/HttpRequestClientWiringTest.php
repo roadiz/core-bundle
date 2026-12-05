@@ -13,15 +13,15 @@ use RZ\Roadiz\CoreBundle\Webhook\Message\GenericJsonPostMessageInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
-use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 /**
  * Exercises the real container wiring: reverse-proxy purges target configured hosts
  * (often a private Docker address) and must reach them, while admin-set webhook URIs
- * must keep the private-network guard.
+ * must keep the private-network guard. No real network call: http_client is a mock.
  */
 final class HttpRequestClientWiringTest extends KernelTestCase
 {
@@ -40,12 +40,11 @@ final class HttpRequestClientWiringTest extends KernelTestCase
     {
         $subscriber = new ReverseProxyCacheEventSubscriber(
             new ReverseProxyCacheLocator([new ReverseProxyCache('default', '10.0.0.5', 'example.test', 3)]),
-            $this->getBus(),
+            $this->getReceivingBus(),
             new NullLogger(),
         );
 
         $subscriber->onBanRequest(new CachePurgeRequestEvent());
-        $this->consumeAsyncTransport();
 
         self::assertSame(1, $this->httpClient->getRequestsCount());
         self::assertSame('BAN', $this->response->getRequestMethod());
@@ -55,6 +54,7 @@ final class HttpRequestClientWiringTest extends KernelTestCase
     public function testWebhookToPrivateNetworkIsBlocked(): void
     {
         try {
+            // ReceivedStamp: handle now, as the async worker would, instead of sending to the transport.
             $this->getBus()->dispatch(
                 new GenericJsonPostMessageInterface('http://10.0.0.5/hook'),
                 [new ReceivedStamp('async')],
@@ -74,14 +74,23 @@ final class HttpRequestClientWiringTest extends KernelTestCase
         return $bus;
     }
 
-    private function consumeAsyncTransport(): void
+    /**
+     * The test async transport is Redis: stamp every message as received so the real bus
+     * handles it right away, as the worker would.
+     */
+    private function getReceivingBus(): MessageBusInterface
     {
-        /** @var InMemoryTransport $transport */
-        $transport = static::getContainer()->get('messenger.transport.async');
-        $sent = $transport->getSent();
-        self::assertNotEmpty($sent);
-        foreach ($sent as $envelope) {
-            $this->getBus()->dispatch($envelope->with(new ReceivedStamp('async')));
-        }
+        $bus = $this->getBus();
+
+        return new class($bus) implements MessageBusInterface {
+            public function __construct(private readonly MessageBusInterface $bus)
+            {
+            }
+
+            public function dispatch(object $message, array $stamps = []): Envelope
+            {
+                return $this->bus->dispatch($message, [...$stamps, new ReceivedStamp('async')]);
+            }
+        };
     }
 }

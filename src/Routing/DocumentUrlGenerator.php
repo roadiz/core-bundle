@@ -40,7 +40,6 @@ final class DocumentUrlGenerator extends AbstractDocumentUrlGenerator implements
         return 'interventionRequestProcess';
     }
 
-    #[\Override]
     protected function getProcessedDocumentUrlByArray(bool $absolute = false): string
     {
         if (null === $this->getDocument()) {
