@@ -22,19 +22,21 @@ final class DocumentUrlGenerator extends AbstractDocumentUrlGenerator implements
         FilesystemOperator $documentsStorage,
         UrlHelper $urlHelper,
         private readonly UrlGeneratorInterface $urlGenerator,
-        CacheItemPoolInterface $optionsCacheAdapter,
+        CacheItemPoolInterface $optionsCacheAdapter
     ) {
         parent::__construct($documentsStorage, $urlHelper, $optionsCacheAdapter);
         $this->initialOptions = $this->options;
     }
 
-    #[\Override]
     public function reset(): void
     {
         $this->document = null;
         $this->options = $this->initialOptions;
     }
 
+    /**
+     * @return string
+     */
     protected function getRouteName(): string
     {
         return 'interventionRequestProcess';

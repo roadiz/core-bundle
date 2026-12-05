@@ -26,17 +26,16 @@ use Symfony\Component\Security\Core\User\UserInterface;
  *
  * The claim is frozen until the JWT expires: a chroot change only applies to JWTs issued afterward.
  */
-final readonly class JwtChrootSubscriber implements EventSubscriberInterface
+final class JwtChrootSubscriber implements EventSubscriberInterface
 {
     public function __construct(
-        private NodeChrootResolver $nodeChrootResolver,
-        private PreviewResolverInterface $previewResolver,
-        private TokenStorageInterface $tokenStorage,
-        private ManagerRegistry $managerRegistry,
+        private readonly NodeChrootResolver $nodeChrootResolver,
+        private readonly PreviewResolverInterface $previewResolver,
+        private readonly TokenStorageInterface $tokenStorage,
+        private readonly ManagerRegistry $managerRegistry
     ) {
     }
 
-    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [

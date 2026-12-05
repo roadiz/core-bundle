@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace RZ\Roadiz\CoreBundle\Serializer\Normalizer;
 
-use RZ\Roadiz\CoreBundle\Bag\NodeTypes;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
 use RZ\Roadiz\CoreBundle\Entity\User;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\DependencyInjection\Attribute\AutowireServiceClosure;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
-use Symfony\Component\Stopwatch\Stopwatch;
 
 /**
  * Users referenced by NodesSources fields are public content: removes their back-office details
@@ -22,19 +19,13 @@ final class NodesSourcesUsersNormalizer extends AbstractPathNormalizer
 {
     private const HIDDEN_KEYS = ['pictureUrl' => true, 'groupNames' => true, 'locale' => true, '@id' => true];
 
-    /**
-     * @param \Closure(): NodeTypes $nodeTypes closure: NodeTypes loads node-types with the Serializer
-     */
     public function __construct(
         NormalizerInterface $decorated,
         UrlGeneratorInterface $urlGenerator,
-        Stopwatch $stopwatch,
-        #[AutowireServiceClosure(NodeTypes::class)]
-        private readonly \Closure $nodeTypes,
         #[Autowire(param: 'roadiz_core.expose_nodes_sources_users_data')]
         private readonly bool $exposeUsersData,
     ) {
-        parent::__construct($decorated, $urlGenerator, $stopwatch);
+        parent::__construct($decorated, $urlGenerator);
     }
 
     /**
@@ -49,7 +40,7 @@ final class NodesSourcesUsersNormalizer extends AbstractPathNormalizer
             return $normalized;
         }
 
-        foreach (($this->nodeTypes)()->get($object->getNodeTypeName())?->getFields() ?? [] as $field) {
+        foreach ($object->getNode()->getNodeType()->getFields() as $field) {
             $key = $field->getVarName();
             $getter = $field->getGetterName();
             if (

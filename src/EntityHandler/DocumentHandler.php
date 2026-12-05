@@ -34,6 +34,8 @@ final class DocumentHandler extends AbstractHandler
      * Get a Response object to force download document.
      * This method works for both private and public documents.
      *
+     * @param bool $asAttachment
+     * @return StreamedResponse
      * @throws FilesystemException
      */
     public function getDownloadResponse(bool $asAttachment = true): StreamedResponse
@@ -44,17 +46,16 @@ final class DocumentHandler extends AbstractHandler
             if ($this->documentStorage->fileExists($documentPath)) {
                 $mimeType = $this->documentStorage->mimeType($documentPath);
                 $headers = [
-                    'Content-Type' => $mimeType,
-                    'Content-Length' => $this->documentStorage->fileSize($documentPath),
-                    'X-Content-Type-Options' => 'nosniff',
+                    "Content-Type" => $mimeType,
+                    "Content-Length" => $this->documentStorage->fileSize($documentPath),
+                    "X-Content-Type-Options" => "nosniff",
                 ];
                 // Only passive types may be rendered inline: anything able to run scripts
                 // (HTML, SVG, XML…) is always downloaded, in a sandbox.
                 if ($asAttachment || !self::isPassiveMimeType($mimeType)) {
-                    $headers['Content-disposition'] = 'attachment; filename="'.basename($this->document->getFilename()).'"';
-                    $headers['Content-Security-Policy'] = 'sandbox';
+                    $headers["Content-disposition"] = "attachment; filename=\"" . basename($this->document->getFilename()) . "\"";
+                    $headers["Content-Security-Policy"] = "sandbox";
                 }
-
                 return new StreamedResponse(function () use ($documentPath) {
                     \fpassthru($this->documentStorage->readStream($documentPath));
                 }, Response::HTTP_OK, $headers);
@@ -66,20 +67,23 @@ final class DocumentHandler extends AbstractHandler
 
     private static function isPassiveMimeType(string $mimeType): bool
     {
-        $mimeType = strtolower(trim(explode(';', $mimeType)[0]));
+        $mimeType = strtolower(trim(explode(";", $mimeType)[0]));
 
-        return 'application/pdf' === $mimeType
-            || 'text/plain' === $mimeType
-            || str_starts_with($mimeType, 'audio/')
-            || str_starts_with($mimeType, 'video/')
-            || (str_starts_with($mimeType, 'image/') && !str_contains($mimeType, 'svg') && !str_contains($mimeType, 'xml'));
+        return "application/pdf" === $mimeType
+            || "text/plain" === $mimeType
+            || str_starts_with($mimeType, "audio/")
+            || str_starts_with($mimeType, "video/")
+            || (str_starts_with($mimeType, "image/") && !str_contains($mimeType, "svg") && !str_contains($mimeType, "xml"));
     }
 
     /**
      * Return documents folders with the same translation as
      * current document.
+     *
+     * @param Translation|null $translation
+     * @return array
      */
-    public function getFolders(?Translation $translation = null): array
+    public function getFolders(Translation $translation = null): array
     {
         if (!$this->document instanceof Document) {
             return [];
@@ -104,12 +108,12 @@ final class DocumentHandler extends AbstractHandler
     }
 
     /**
+     * @param DocumentInterface $document
      * @return $this
      */
     public function setDocument(DocumentInterface $document): self
     {
         $this->document = $document;
-
         return $this;
     }
 }
