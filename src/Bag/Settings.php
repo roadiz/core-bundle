@@ -15,25 +15,25 @@ use Symfony\Contracts\Service\ResetInterface;
 /**
  * Settings are read again by each request, as they can change in another process.
  */
-class Settings extends LazyParameterBag implements ResetInterface
+final class Settings extends LazyParameterBag implements ResetInterface
 {
     private ?SettingRepository $repository = null;
 
     public function __construct(
         private readonly ManagerRegistry $managerRegistry,
-        private readonly Stopwatch $stopwatch
+        private readonly Stopwatch $stopwatch,
     ) {
         parent::__construct();
     }
 
     public function getRepository(): SettingRepository
     {
-        if (null === $this->repository) {
-            $this->repository = $this->managerRegistry->getRepository(Setting::class);
-        }
+        $this->repository ??= $this->managerRegistry->getRepository(Setting::class);
+
         return $this->repository;
     }
 
+    #[\Override]
     protected function populateParameters(): void
     {
         $this->stopwatch->start('settings');
@@ -44,18 +44,14 @@ class Settings extends LazyParameterBag implements ResetInterface
             foreach ($settings as $setting) {
                 $this->parameters[$setting->getName()] = $setting->getValue();
             }
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             $this->parameters = [];
         }
         $this->ready = true;
         $this->stopwatch->stop('settings');
     }
 
-    /**
-     * @param string $key
-     * @param mixed $default
-     * @return mixed
-     */
+    #[\Override]
     public function get(string $key, $default = false): mixed
     {
         return parent::get($key, $default);
@@ -63,18 +59,16 @@ class Settings extends LazyParameterBag implements ResetInterface
 
     /**
      * Get a document from its setting name.
-     *
-     * @param string $key
-     * @return Document|null
      */
     public function getDocument(string $key): ?Document
     {
         try {
             $id = $this->getInt($key);
+
             return $this->managerRegistry
                         ->getRepository(Document::class)
                         ->findOneById($id);
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             return null;
         }
     }
