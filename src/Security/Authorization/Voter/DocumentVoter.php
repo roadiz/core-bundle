@@ -21,7 +21,7 @@ final class DocumentVoter extends Voter
     public const ATTACH = 'ATTACH';
 
     public function __construct(
-        private readonly AccessDecisionManagerInterface $accessDecisionManager,
+        private readonly AccessDecisionManagerInterface $accessDecisionManager
     ) {
     }
 

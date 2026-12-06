@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace RZ\Roadiz\CoreBundle\Form;
 
-use Doctrine\Persistence\ManagerRegistry;
-use RZ\Roadiz\CoreBundle\Entity\Attribute;
-use RZ\Roadiz\CoreBundle\Entity\AttributeDocuments;
+use Doctrine\ORM\EntityManagerInterface;
 use RZ\Roadiz\CoreBundle\Form\DataTransformer\AttributeDocumentsTransformer;
 use RZ\Roadiz\CoreBundle\Model\AttributeInterface;
+use RZ\Roadiz\CoreBundle\Entity\Attribute;
+use RZ\Roadiz\CoreBundle\Entity\AttributeDocuments;
 use RZ\Roadiz\CoreBundle\Security\Authorization\Voter\DocumentVoter;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\CollectionType;
@@ -19,14 +19,24 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
-final class AttributeDocumentType extends AbstractType
+class AttributeDocumentType extends AbstractType
 {
+    protected EntityManagerInterface $entityManager;
+
+    /**
+     * @param EntityManagerInterface $entityManager
+     */
     public function __construct(
-        private readonly ManagerRegistry $managerRegistry,
-        private readonly AuthorizationCheckerInterface $authorizationChecker,
+        EntityManagerInterface $entityManager,
+        private readonly AuthorizationCheckerInterface $authorizationChecker
     ) {
+        $this->entityManager = $entityManager;
     }
 
+    /**
+     * @param FormBuilderInterface $builder
+     * @param array $options
+     */
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder->addEventListener(
@@ -34,11 +44,14 @@ final class AttributeDocumentType extends AbstractType
             [$this, 'onPostSubmit']
         );
         $builder->addModelTransformer(new AttributeDocumentsTransformer(
-            $this->managerRegistry,
+            $this->entityManager,
             $options['attribute']
         ));
     }
 
+    /**
+     * @param OptionsResolver $resolver
+     */
     public function configureOptions(OptionsResolver $resolver): void
     {
         $resolver->setDefaults([
@@ -52,11 +65,17 @@ final class AttributeDocumentType extends AbstractType
         $resolver->setAllowedTypes('attribute', [AttributeInterface::class]);
     }
 
+    /**
+     * {@inheritdoc}
+     */
     public function getBlockPrefix(): string
     {
         return 'documents';
     }
 
+    /**
+     * @inheritDoc
+     */
     public function getParent(): ?string
     {
         return CollectionType::class;
@@ -64,6 +83,8 @@ final class AttributeDocumentType extends AbstractType
 
     /**
      * Delete existing document association.
+     *
+     * @param FormEvent $event
      */
     public function onPostSubmit(FormEvent $event): void
     {
@@ -75,7 +96,7 @@ final class AttributeDocumentType extends AbstractType
         foreach ($event->getForm()->getData() ?? [] as $attributeDocument) {
             $document = $attributeDocument->getDocument();
             if (!$existingDocuments->contains($document) && !$this->authorizationChecker->isGranted(DocumentVoter::ATTACH, $document)) {
-                throw new AccessDeniedException('Document #'.$document->getId().' cannot be attached.');
+                throw new AccessDeniedException('Document #' . $document->getId() . ' cannot be attached.');
             }
         }
 
@@ -84,7 +105,7 @@ final class AttributeDocumentType extends AbstractType
             $attribute = $event->getForm()->getConfig()->getOption('attribute');
 
             if ($attribute instanceof Attribute && $attribute->getId()) {
-                $qb = $this->managerRegistry->getRepository(AttributeDocuments::class)
+                $qb = $this->entityManager->getRepository(AttributeDocuments::class)
                     ->createQueryBuilder('ad');
                 $qb->delete()
                     ->andWhere($qb->expr()->eq('ad.attribute', ':attribute'))

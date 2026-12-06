@@ -6,7 +6,7 @@ namespace RZ\Roadiz\CoreBundle\Repository;
 
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
-use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
+use RZ\Roadiz\CoreBundle\Entity\Node;
 use RZ\Roadiz\CoreBundle\Preview\PreviewChrootResolver;
 use RZ\Roadiz\CoreBundle\Preview\PreviewResolverInterface;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -18,16 +18,14 @@ use Symfony\Contracts\Service\ResetInterface;
  * Status flags are reset between requests (kernel.reset): they never outlive the request that set them.
  *
  * @template TEntityClass of object
- *
  * @extends EntityRepository<TEntityClass>
- *
- * @deprecated stateful repositories are deprecated and should not be used as services
  */
-abstract class StatusAwareRepository extends EntityRepository implements StatusAwareRepositoryInterface, ResetInterface
+abstract class StatusAwareRepository extends EntityRepository implements ResetInterface
 {
     private bool $displayNotPublishedNodes;
     private bool $displayAllNodesStatuses;
-
+    protected Security $security;
+    protected PreviewResolverInterface $previewResolver;
     /**
      * Setter-injected: generated NS*Repository subclasses forward a fixed
      * argument list to parent::__construct().
@@ -35,18 +33,25 @@ abstract class StatusAwareRepository extends EntityRepository implements StatusA
     protected ?PreviewChrootResolver $previewChrootResolver = null;
 
     /**
+     * @param ManagerRegistry $registry
      * @param class-string<TEntityClass> $entityClass
+     * @param PreviewResolverInterface $previewResolver
+     * @param EventDispatcherInterface $dispatcher
+     * @param Security $security
      */
     public function __construct(
         ManagerRegistry $registry,
         string $entityClass,
-        protected readonly PreviewResolverInterface $previewResolver,
+        PreviewResolverInterface $previewResolver,
         EventDispatcherInterface $dispatcher,
-        protected readonly Security $security,
+        Security $security
     ) {
         parent::__construct($registry, $entityClass, $dispatcher);
 
-        $this->resetStatuses();
+        $this->displayNotPublishedNodes = false;
+        $this->displayAllNodesStatuses = false;
+        $this->security = $security;
+        $this->previewResolver = $previewResolver;
     }
 
     #[Required]
@@ -55,25 +60,14 @@ abstract class StatusAwareRepository extends EntityRepository implements StatusA
         $this->previewChrootResolver = $previewChrootResolver;
     }
 
-    #[\Override]
     public function reset(): void
-    {
-        $this->resetStatuses();
-    }
-
-    /**
-     * @deprecated do not use repository stateful methods in services
-     */
-    public function resetStatuses(): self
     {
         $this->displayNotPublishedNodes = false;
         $this->displayAllNodesStatuses = false;
-
-        return $this;
     }
 
     /**
-     * @deprecated do not use repository stateful methods in services
+     * @return bool
      */
     public function isDisplayingNotPublishedNodes(): bool
     {
@@ -81,19 +75,17 @@ abstract class StatusAwareRepository extends EntityRepository implements StatusA
     }
 
     /**
-     * @return $this
-     *
-     * @deprecated do not use repository stateful methods in services
+     * @param bool $displayNotPublishedNodes
+     * @return static
      */
-    public function setDisplayingNotPublishedNodes(bool $displayNotPublishedNodes): self
+    public function setDisplayingNotPublishedNodes(bool $displayNotPublishedNodes)
     {
         $this->displayNotPublishedNodes = $displayNotPublishedNodes;
-
         return $this;
     }
 
     /**
-     * @deprecated do not use repository stateful methods in services
+     * @return bool
      */
     public function isDisplayingAllNodesStatuses(): bool
     {
@@ -104,20 +96,24 @@ abstract class StatusAwareRepository extends EntityRepository implements StatusA
      * Switch repository to disable any security on Node status. To use ONLY in order to
      * view deleted and archived nodes.
      *
-     * @return $this
+     * @param bool $displayAllNodesStatuses
      *
-     * @deprecated do not use repository stateful methods in services
+     * @return static
      */
-    public function setDisplayingAllNodesStatuses(bool $displayAllNodesStatuses): self
+    public function setDisplayingAllNodesStatuses(bool $displayAllNodesStatuses)
     {
         $this->displayAllNodesStatuses = $displayAllNodesStatuses;
-
         return $this;
     }
 
+    /**
+     * @param QueryBuilder $qb
+     * @param string $prefix
+     * @return QueryBuilder
+     */
     public function alterQueryBuilderWithAuthorizationChecker(
         QueryBuilder $qb,
-        string $prefix = EntityRepository::NODE_ALIAS,
+        string $prefix = EntityRepository::NODE_ALIAS
     ): QueryBuilder {
         if (true === $this->isDisplayingAllNodesStatuses()) {
             // do not filter on status
@@ -128,14 +124,13 @@ abstract class StatusAwareRepository extends EntityRepository implements StatusA
          * and context.
          */
         if (true === $this->isDisplayingNotPublishedNodes()) {
-            $qb->andWhere($qb->expr()->lte($prefix.'.status', ':status'));
+            $qb->andWhere($qb->expr()->lte($prefix . '.status', Node::PUBLISHED));
         } elseif ($this->previewResolver->isPreview()) {
-            $qb->andWhere($qb->expr()->lte($prefix.'.status', ':status'));
+            $qb->andWhere($qb->expr()->lte($prefix . '.status', Node::PUBLISHED));
             $this->previewChrootResolver?->restrictQueryBuilder($qb, $prefix);
         } else {
-            $qb->andWhere($qb->expr()->eq($prefix.'.status', ':status'));
+            $qb->andWhere($qb->expr()->eq($prefix . '.status', Node::PUBLISHED));
         }
-        $qb->setParameter('status', NodeStatus::PUBLISHED);
 
         return $qb;
     }

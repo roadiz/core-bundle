@@ -39,13 +39,11 @@ final class DocumentPrivateDerivativesCommand extends Command
         parent::__construct($name);
     }
 
-    #[\Override]
     protected function configure(): void
     {
         $this->addOption('dry-run', 'd', InputOption::VALUE_NONE, 'Only list documents that would be changed, do not change them.');
     }
 
-    #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
