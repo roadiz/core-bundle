@@ -14,7 +14,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  */
 final class JwtUserProviderCompilerPass implements CompilerPassInterface
 {
-    private const string PARENT_ID = 'lexik_jwt_authentication.security.jwt_user_provider';
+    private const PARENT_ID = 'lexik_jwt_authentication.security.jwt_user_provider';
 
     #[\Override]
     public function process(ContainerBuilder $container): void

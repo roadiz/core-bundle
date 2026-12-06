@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace RZ\Roadiz\CoreBundle\Message\Handler;
 
 use Doctrine\Persistence\ManagerRegistry;
+use RZ\Roadiz\CoreBundle\Entity\Realm;
+use RZ\Roadiz\CoreBundle\Entity\RealmNode;
 use RZ\Roadiz\CoreBundle\Message\CleanRealmNodeInheritanceMessage;
 use RZ\Roadiz\CoreBundle\Model\RealmInterface;
 use RZ\Roadiz\CoreBundle\Node\NodeOffspringResolverInterface;
 use RZ\Roadiz\CoreBundle\Repository\AllStatusesNodeRepository;
-use RZ\Roadiz\CoreBundle\Repository\RealmNodeRepository;
-use RZ\Roadiz\CoreBundle\Repository\RealmRepository;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 
@@ -20,8 +20,6 @@ final readonly class CleanRealmNodeInheritanceMessageHandler
     public function __construct(
         private ManagerRegistry $managerRegistry,
         private AllStatusesNodeRepository $allStatusesNodeRepository,
-        private RealmNodeRepository $realmNodeRepository,
-        private RealmRepository $realmRepository,
         private NodeOffspringResolverInterface $nodeOffspringResolver,
     ) {
     }
@@ -32,7 +30,7 @@ final readonly class CleanRealmNodeInheritanceMessageHandler
             return;
         }
         $node = $this->allStatusesNodeRepository->find($message->getNodeId());
-        $realm = $this->realmRepository->find($message->getRealmId());
+        $realm = $this->managerRegistry->getRepository(Realm::class)->find($message->getRealmId());
 
         if (null === $node) {
             throw new UnrecoverableMessageHandlingException('Node does not exist');
@@ -40,6 +38,8 @@ final readonly class CleanRealmNodeInheritanceMessageHandler
         if (null === $realm) {
             throw new UnrecoverableMessageHandlingException('Realm does not exist');
         }
+
+        $realmNodeRepository = $this->managerRegistry->getRepository(RealmNode::class);
 
         /*
          * Messages are handled asynchronously, in any order: check the realm
@@ -52,14 +52,15 @@ final readonly class CleanRealmNodeInheritanceMessageHandler
         for ($ancestor = $node->getParent(); null !== $ancestor; $ancestor = $ancestor->getParent()) {
             $ancestorIds[] = $ancestor->getId();
         }
-        foreach ($this->realmNodeRepository->findByNodeIdsAndRealmId($ancestorIds, $message->getRealmId()) as $realmNode) {
+        foreach ($realmNodeRepository->findByNodeIdsAndRealmId($ancestorIds, $message->getRealmId()) as $realmNode) {
             if (RealmInterface::INHERITANCE_ROOT === $realmNode->getInheritanceType()) {
                 return;
             }
         }
 
         $childrenIds = $this->nodeOffspringResolver->getAllOffspringIds($node);
-        $realmNodes = $this->realmNodeRepository->findByNodeIdsAndRealmId(
+
+        $realmNodes = $realmNodeRepository->findByNodeIdsAndRealmId(
             $childrenIds,
             $message->getRealmId()
         );
