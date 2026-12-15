@@ -28,7 +28,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 )]
 final class DocumentPrivateDerivativesCommand extends Command
 {
-    private const BATCH_SIZE = 50;
+    private const int BATCH_SIZE = 50;
 
     public function __construct(
         private readonly DocumentRepository $documentRepository,
@@ -39,11 +39,13 @@ final class DocumentPrivateDerivativesCommand extends Command
         parent::__construct($name);
     }
 
+    #[\Override]
     protected function configure(): void
     {
         $this->addOption('dry-run', 'd', InputOption::VALUE_NONE, 'Only list documents that would be changed, do not change them.');
     }
 
+    #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);

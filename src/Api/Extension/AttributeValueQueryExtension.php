@@ -11,45 +11,47 @@ use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
 use ApiPlatform\Metadata\Operation;
 use Doctrine\ORM\QueryBuilder;
 use RZ\Roadiz\CoreBundle\Entity\AttributeValue;
-use RZ\Roadiz\CoreBundle\Entity\Node;
+use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
 use RZ\Roadiz\CoreBundle\Preview\PreviewChrootResolver;
 use RZ\Roadiz\CoreBundle\Preview\PreviewResolverInterface;
 
-final class AttributeValueQueryExtension implements QueryItemExtensionInterface, QueryCollectionExtensionInterface
+final readonly class AttributeValueQueryExtension implements QueryItemExtensionInterface, QueryCollectionExtensionInterface
 {
     public function __construct(
-        private readonly PreviewResolverInterface $previewResolver,
-        private readonly ?PreviewChrootResolver $previewChrootResolver = null
+        private PreviewResolverInterface $previewResolver,
+        private ?PreviewChrootResolver $previewChrootResolver = null,
     ) {
     }
 
+    #[\Override]
     public function applyToItem(
         QueryBuilder $queryBuilder,
         QueryNameGeneratorInterface $queryNameGenerator,
         string $resourceClass,
         array $identifiers,
         ?Operation $operation = null,
-        array $context = []
+        array $context = [],
     ): void {
         $this->apply($queryBuilder, $resourceClass);
     }
 
+    #[\Override]
     public function applyToCollection(
         QueryBuilder $queryBuilder,
         QueryNameGeneratorInterface $queryNameGenerator,
         string $resourceClass,
         ?Operation $operation = null,
-        array $context = []
+        array $context = [],
     ): void {
         $this->apply($queryBuilder, $resourceClass);
     }
 
     private function apply(
         QueryBuilder $queryBuilder,
-        string $resourceClass
+        string $resourceClass,
     ): void {
         if (
-            $resourceClass !== AttributeValue::class
+            AttributeValue::class !== $resourceClass
         ) {
             return;
         }
@@ -62,23 +64,28 @@ final class AttributeValueQueryExtension implements QueryItemExtensionInterface,
          */
         $existingNodeJoin = QueryBuilderHelper::getExistingJoin($queryBuilder, 'o', 'node');
         if (null === $existingNodeJoin || !$existingNodeJoin->getAlias()) {
-            $queryBuilder->leftJoin($rootAlias . '.node', 'node');
+            $queryBuilder->leftJoin($rootAlias.'.node', 'node');
             $joinAlias = 'node';
         } else {
             $joinAlias = $existingNodeJoin->getAlias();
         }
 
+        // Always exclude shadow nodes
+        $queryBuilder
+            ->andWhere($queryBuilder->expr()->eq($joinAlias.'.shadow', ':shadow'))
+            ->setParameter(':shadow', false);
+
         if ($this->previewResolver->isPreview()) {
             $queryBuilder
-                ->andWhere($queryBuilder->expr()->lte($joinAlias . '.status', ':status'))
-                ->setParameter(':status', Node::PUBLISHED);
+                ->andWhere($queryBuilder->expr()->lte($joinAlias.'.status', ':status'))
+                ->setParameter(':status', NodeStatus::PUBLISHED);
             $this->previewChrootResolver?->restrictQueryBuilder($queryBuilder, $joinAlias);
+
             return;
         }
 
         $queryBuilder
-            ->andWhere($queryBuilder->expr()->eq($joinAlias . '.status', ':status'))
-            ->setParameter(':status', Node::PUBLISHED);
-        return;
+            ->andWhere($queryBuilder->expr()->eq($joinAlias.'.status', ':status'))
+            ->setParameter(':status', NodeStatus::PUBLISHED);
     }
 }
