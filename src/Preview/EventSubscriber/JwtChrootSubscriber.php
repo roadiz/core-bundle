@@ -23,6 +23,8 @@ use Symfony\Component\Security\Core\User\UserInterface;
 /**
  * Carries the node chroot of a user in its JWTs (`chroot_id` claim), so that
  * preview mode can be restricted to the chroot subtree.
+ *
+ * The claim is frozen until the JWT expires: a chroot change only applies to JWTs issued afterward.
  */
 final readonly class JwtChrootSubscriber implements EventSubscriberInterface
 {
@@ -88,7 +90,7 @@ final readonly class JwtChrootSubscriber implements EventSubscriberInterface
     {
         $chroot = $this->nodeChrootResolver->getChroot($user);
         if (null !== $chroot) {
-            return $chroot->getId();
+            return (int) $chroot->getId();
         }
 
         /*
@@ -105,6 +107,8 @@ final readonly class JwtChrootSubscriber implements EventSubscriberInterface
             return is_numeric($chrootId) ? (int) $chrootId : null;
         }
 
-        return $this->nodeChrootResolver->getChroot($token->getUser())?->getId();
+        $chroot = $this->nodeChrootResolver->getChroot($token->getUser());
+
+        return null !== $chroot ? (int) $chroot->getId() : null;
     }
 }
