@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace RZ\Roadiz\CoreBundle\Doctrine\Loggable;
 
+use Gedmo\Loggable\LogEntryInterface;
 use Gedmo\Loggable\LoggableListener as BaseLoggableListener;
+use Gedmo\Loggable\Mapping\Event\LoggableAdapter;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Contracts\Service\ResetInterface;
@@ -26,25 +28,23 @@ final class LoggableListener extends BaseLoggableListener implements ResetInterf
         parent::__construct();
     }
 
-    #[\Override]
-    protected function getUsername(): ?string
+    protected function createLogEntry($action, $object, LoggableAdapter $ea): ?LogEntryInterface
     {
-        // An actor provider keeps Gedmo precedence.
-        if (null !== $this->actorProvider) {
-            return parent::getUsername();
+        $explicitUsername = $this->username;
+        if (null === $explicitUsername) {
+            $this->username = $this->tokenStorage->getToken()?->getUser()?->getUserIdentifier();
         }
-        if (null !== $this->username) {
-            return $this->username;
+        try {
+            return parent::createLogEntry($action, $object, $ea);
+        } finally {
+            $this->username = $explicitUsername;
         }
-
-        return $this->tokenStorage->getToken()?->getUser()?->getUserIdentifier();
     }
 
-    #[\Override]
     public function reset(): void
     {
         // Gedmo documents the property as string, but it starts as null until setUsername() is called.
-        // @phpstan-ignore assign.propertyType
+        // @phpstan-ignore-next-line
         $this->username = null;
     }
 }

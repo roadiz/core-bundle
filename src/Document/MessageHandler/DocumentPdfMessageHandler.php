@@ -28,14 +28,18 @@ final class DocumentPdfMessageHandler extends AbstractLockingDocumentMessageHand
         parent::__construct($managerRegistry, $messengerLogger, $documentsStorage);
     }
 
+    /**
+     * @param  DocumentInterface $document
+     * @return bool
+     */
     protected function supports(DocumentInterface $document): bool
     {
         // Private thumbnails are never displayed (Document::getThumbnails()).
-        return $document->isLocal()
-            && $document->isPdf()
-            && !$document->isPrivate()
-            && \class_exists('\Imagick')
-            && \class_exists('\ImagickException');
+        return $document->isLocal() &&
+            $document->isPdf() &&
+            !$document->isPrivate() &&
+            \class_exists('\Imagick') &&
+            \class_exists('\ImagickException');
     }
 
     protected function processMessage(AbstractDocumentMessage $message, DocumentInterface $document): void
@@ -77,13 +81,13 @@ final class DocumentPdfMessageHandler extends AbstractLockingDocumentMessageHand
         if (false === $thumbnailPath) {
             throw new UnrecoverableMessageHandlingException('Cannot create temporary file for PDF thumbnail.');
         }
-        \rename($thumbnailPath, $thumbnailPath .= $document->getFilename().'.jpg');
+        \rename($thumbnailPath, $thumbnailPath .= $document->getFilename() . '.jpg');
 
         try {
             $im = new \Imagick();
             $im->setResolution(144, 144);
             // Use [0] to get first page of PDF.
-            if ($im->readImage($localPdfPath.'[0]')) {
+            if ($im->readImage($localPdfPath . '[0]')) {
                 $im->writeImages($thumbnailPath, false);
 
                 $thumbnailDocument = $this->documentFactory

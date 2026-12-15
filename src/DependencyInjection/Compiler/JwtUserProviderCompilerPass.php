@@ -16,7 +16,6 @@ final class JwtUserProviderCompilerPass implements CompilerPassInterface
 {
     private const PARENT_ID = 'lexik_jwt_authentication.security.jwt_user_provider';
 
-    #[\Override]
     public function process(ContainerBuilder $container): void
     {
         if ($container->hasDefinition(self::PARENT_ID)) {
