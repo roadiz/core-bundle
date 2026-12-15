@@ -81,7 +81,7 @@ final class ReservedFieldResolver implements ResetInterface
             }
         }
 
-        return $names;
+        return array_values(array_unique($names));
     }
 
     public function reset(): void

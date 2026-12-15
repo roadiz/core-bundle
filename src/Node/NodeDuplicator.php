@@ -10,25 +10,25 @@ use RZ\Roadiz\CoreBundle\Entity\Node;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
 use RZ\Roadiz\CoreBundle\Entity\NodesSourcesDocuments;
 use RZ\Roadiz\CoreBundle\Entity\NodesToNodes;
-use RZ\Roadiz\CoreBundle\Entity\RealmNode;
-use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 /**
  * Handles node duplication.
  */
 #[Exclude]
-final readonly class NodeDuplicator
+final class NodeDuplicator
 {
     public function __construct(
-        private Node $originalNode,
-        private ObjectManager $objectManager,
-        private NodeNamePolicyInterface $nodeNamePolicy,
+        private readonly Node $originalNode,
+        private readonly ObjectManager $objectManager,
+        private readonly NodeNamePolicyInterface $nodeNamePolicy
     ) {
     }
 
     /**
      * Warning this method flush entityManager at its end.
+     *
+     * @return Node
      */
     public function duplicate(): Node
     {
@@ -40,22 +40,20 @@ final readonly class NodeDuplicator
 
         $parent = $this->originalNode->getParent();
         $node = clone $this->originalNode;
-        $clones = $this->mapClonesByOriginalId($this->originalNode, $node);
 
         if ($this->objectManager->contains($node)) {
             $this->objectManager->clear();
         }
 
-        if (null !== $parent) {
+        if ($parent !== null) {
             /** @var Node $parent */
             $parent = $this->objectManager->find(Node::class, $parent->getId());
             $node->setParent($parent);
         }
         // Demote cloned node to draft
-        $node->setStatus(NodeStatus::DRAFT);
+        $node->setStatus(Node::DRAFT);
 
         $node = $this->doDuplicate($node);
-        $this->doDuplicateRealmNodes($clones);
         $this->objectManager->flush();
         $this->objectManager->refresh($node);
 
@@ -63,46 +61,10 @@ final readonly class NodeDuplicator
     }
 
     /**
-     * Node::__clone() clones children in the same order as the original ones.
-     *
-     * @return array<int|string, Node> cloned nodes indexed by original node id
-     */
-    private function mapClonesByOriginalId(Node $original, Node $clone): array
-    {
-        $clones = [$original->getId() => $clone];
-        $clonedChildren = $clone->getChildren()->getValues();
-        foreach ($original->getChildren()->getValues() as $i => $child) {
-            $clones += $this->mapClonesByOriginalId($child, $clonedChildren[$i]);
-        }
-
-        return $clones;
-    }
-
-    /**
-     * Duplicated nodes keep the realms of their original nodes, so that a copy
-     * is never less protected than its source.
-     *
      * Warning, do not do any FLUSH here to preserve transactional integrity.
      *
-     * @param array<int|string, Node> $clones cloned nodes indexed by original node id
-     */
-    private function doDuplicateRealmNodes(array $clones): void
-    {
-        /** @var RealmNode[] $realmNodes */
-        $realmNodes = $this->objectManager->getRepository(RealmNode::class)->findBy([
-            'node' => array_keys($clones),
-        ]);
-        foreach ($realmNodes as $realmNode) {
-            $copy = new RealmNode();
-            $copy->setNode($clones[$realmNode->getNode()->getId()]);
-            $copy->setRealm($realmNode->getRealm());
-            $copy->setInheritanceType($realmNode->getInheritanceType());
-            $this->objectManager->persist($copy);
-        }
-    }
-
-    /**
-     * Warning, do not do any FLUSH here to preserve transactional integrity.
+     * @param  Node $node
+     * @return Node
      */
     private function doDuplicate(Node &$node): Node
     {
@@ -161,6 +123,8 @@ final readonly class NodeDuplicator
      * Duplicate Node to Node relationship.
      *
      * Warning, do not do any FLUSH here to preserve transactional integrity.
+     *
+     * @param Node $node
      */
     private function doDuplicateNodeRelations(Node $node): void
     {

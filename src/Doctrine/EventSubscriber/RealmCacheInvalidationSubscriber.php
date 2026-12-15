@@ -43,8 +43,12 @@ final class RealmCacheInvalidationSubscriber
             }
         }
 
+        $collections = [
+            ...$unitOfWork->getScheduledCollectionUpdates(),
+            ...$unitOfWork->getScheduledCollectionDeletions(),
+        ];
         /** @var PersistentCollection<array-key, object> $collection */
-        foreach ([...$unitOfWork->getScheduledCollectionUpdates(), ...$unitOfWork->getScheduledCollectionDeletions()] as $collection) {
+        foreach ($collections as $collection) {
             if ($collection->getOwner() instanceof Realm) {
                 $this->realmsChanged = true;
 

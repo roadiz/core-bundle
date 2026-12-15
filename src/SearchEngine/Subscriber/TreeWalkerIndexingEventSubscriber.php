@@ -6,8 +6,8 @@ namespace RZ\Roadiz\CoreBundle\SearchEngine\Subscriber;
 
 use RZ\Roadiz\CoreBundle\Api\TreeWalker\AutoChildrenNodeSourceWalker;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
-use RZ\Roadiz\CoreBundle\Event\NodesSources\NodesSourcesIndexingEvent;
 use RZ\Roadiz\CoreBundle\Model\RealmInterface;
+use RZ\Roadiz\CoreBundle\Event\NodesSources\NodesSourcesIndexingEvent;
 use RZ\Roadiz\CoreBundle\Realm\RealmResolverInterface;
 use RZ\Roadiz\CoreBundle\SearchEngine\SolariumFactoryInterface;
 use RZ\TreeWalker\WalkerContextInterface;
@@ -23,10 +23,13 @@ final class TreeWalkerIndexingEventSubscriber extends AbstractIndexingSubscriber
         private readonly SolariumFactoryInterface $solariumFactory,
         private readonly RealmResolverInterface $realmResolver,
         private readonly int $maxLevel = 5,
-        private readonly string $defaultLocale = 'en',
+        private readonly string $defaultLocale = 'en'
     ) {
     }
 
+    /**
+     * @inheritDoc
+     */
     public static function getSubscribedEvents(): array
     {
         return [
@@ -64,6 +67,9 @@ final class TreeWalkerIndexingEventSubscriber extends AbstractIndexingSubscriber
     }
 
     /**
+     * @param WalkerInterface $walker
+     * @param array $assoc
+     * @param string $locale
      * Children gated by a realm hiding content (deny or hide_blocks) are not aggregated,
      * nor their own children. This only matters for public node-sources: the document of a
      * gated one is stripped to its title (see NodeSourceSearchRealmFilterSubscriber).
@@ -84,7 +90,7 @@ final class TreeWalkerIndexingEventSubscriber extends AbstractIndexingSubscriber
                 $assoc['collection_txt'],
                 $childAssoc['collection_txt']
             ));
-            $assoc['collection_txt_'.$locale] = $this->flattenTextCollection($assoc['collection_txt']);
+            $assoc['collection_txt_' . $locale] = $this->flattenTextCollection($assoc['collection_txt']);
         }
         if ($walker->count() > 0) {
             foreach ($walker->getChildren() as $subWalker) {
@@ -95,9 +101,6 @@ final class TreeWalkerIndexingEventSubscriber extends AbstractIndexingSubscriber
 
     private function isGatedByRealm(NodesSources $nodeSource): bool
     {
-        if (!$this->realmResolver->hasRealms()) {
-            return false;
-        }
         foreach ($this->realmResolver->getRealms($nodeSource->getNode()) as $realm) {
             if (RealmInterface::BEHAVIOUR_NONE !== $realm->getBehaviour()) {
                 return true;
