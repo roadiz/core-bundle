@@ -15,9 +15,8 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  */
 final readonly class NodePublishedOrIdFilter implements EventSubscriberInterface
 {
-    public const string PARAMETER = 'publishedOrId';
+    public const PARAMETER = 'publishedOrId';
 
-    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [

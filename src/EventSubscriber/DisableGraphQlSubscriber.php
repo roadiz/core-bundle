@@ -35,7 +35,6 @@ final readonly class DisableGraphQlSubscriber implements EventSubscriberInterfac
         }
     }
 
-    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [
