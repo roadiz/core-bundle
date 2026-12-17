@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
 use RZ\Roadiz\CoreBundle\Entity\Node;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
+use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
 use RZ\Roadiz\CoreBundle\Node\NodeOffspringResolverInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
@@ -16,18 +17,17 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * is only visible inside the chroot, published content stays visible everywhere.
  *
  * The chroot comes from the `chroot_id` JWT claim, copied onto the security token
- * when the JWT is authenticated (see JwtChrootSubscriber). The claim is frozen until
- * the JWT expires: a chroot change only applies to JWTs issued afterward.
+ * when the JWT is authenticated (see JwtChrootSubscriber).
  */
-final class PreviewChrootResolver
+final readonly class PreviewChrootResolver
 {
-    public const CLAIM = 'chroot_id';
+    public const string CLAIM = 'chroot_id';
 
     public function __construct(
-        private readonly PreviewResolverInterface $previewResolver,
-        private readonly TokenStorageInterface $tokenStorage,
-        private readonly NodeOffspringResolverInterface $nodeOffspringResolver,
-        private readonly EntityManagerInterface $entityManager
+        private PreviewResolverInterface $previewResolver,
+        private TokenStorageInterface $tokenStorage,
+        private NodeOffspringResolverInterface $nodeOffspringResolver,
+        private EntityManagerInterface $entityManager,
     ) {
     }
 
@@ -78,8 +78,8 @@ final class PreviewChrootResolver
             return;
         }
 
-        $published = $qb->expr()->andX($qb->expr()->eq($nodeAlias . '.status', ':preview_chroot_status'));
-        $qb->setParameter('preview_chroot_status', Node::PUBLISHED);
+        $published = $qb->expr()->andX($qb->expr()->eq($nodeAlias.'.status', ':preview_chroot_status'));
+        $qb->setParameter('preview_chroot_status', NodeStatus::PUBLISHED);
         if (null !== $publishedAtField) {
             $published->add($qb->expr()->lte($publishedAtField, ':preview_chroot_now'));
             $qb->setParameter('preview_chroot_now', new \DateTime());
@@ -87,7 +87,7 @@ final class PreviewChrootResolver
 
         // ponytail: IN list of every chroot descendant, a nested-set or ancestors index if chroots grow very large
         $qb->andWhere($qb->expr()->orX(
-            $qb->expr()->in($nodeAlias . '.id', ':preview_chroot_node_ids'),
+            $qb->expr()->in($nodeAlias.'.id', ':preview_chroot_node_ids'),
             $published
         ))->setParameter('preview_chroot_node_ids', $nodeIds);
     }
@@ -95,14 +95,9 @@ final class PreviewChrootResolver
     public function isPreviewable(NodesSources $nodeSource): bool
     {
         $nodeIds = $this->getPreviewableNodeIds();
-        if (null === $nodeIds) {
-            return true;
-        }
-        $publishedAt = $nodeSource->getPublishedAt();
-        if ($nodeSource->getNode()->isPublished() && null !== $publishedAt && $publishedAt <= new \DateTime()) {
-            return true;
-        }
 
-        return \in_array($nodeSource->getNode()->getId(), $nodeIds, true);
+        return null === $nodeIds
+            || $nodeSource->isPublished()
+            || \in_array($nodeSource->getNode()->getId(), $nodeIds, true);
     }
 }

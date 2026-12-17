@@ -13,6 +13,7 @@ use RZ\Roadiz\CoreBundle\Entity\User;
 use RZ\Roadiz\CoreBundle\Preview\Exception\PreviewNotAllowedException;
 use RZ\Roadiz\CoreBundle\Preview\PreviewChrootResolver;
 use RZ\Roadiz\CoreBundle\Preview\PreviewResolverInterface;
+use RZ\Roadiz\CoreBundle\Preview\User\PreviewUser;
 use RZ\Roadiz\CoreBundle\Security\Authorization\Chroot\NodeChrootResolver;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
@@ -22,20 +23,20 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
  * Carries the node chroot of a user in its JWTs (`chroot_id` claim), so that
- * preview mode can be restricted to the chroot subtree.
- *
- * The claim is frozen until the JWT expires: a chroot change only applies to JWTs issued afterward.
+ * preview mode can be restricted to the chroot subtree, and marks the JWTs issued
+ * for a PreviewUser (`preview` claim), so that they never act as a back-office user.
  */
-final class JwtChrootSubscriber implements EventSubscriberInterface
+final readonly class JwtChrootSubscriber implements EventSubscriberInterface
 {
     public function __construct(
-        private readonly NodeChrootResolver $nodeChrootResolver,
-        private readonly PreviewResolverInterface $previewResolver,
-        private readonly TokenStorageInterface $tokenStorage,
-        private readonly ManagerRegistry $managerRegistry
+        private NodeChrootResolver $nodeChrootResolver,
+        private PreviewResolverInterface $previewResolver,
+        private TokenStorageInterface $tokenStorage,
+        private ManagerRegistry $managerRegistry,
     ) {
     }
 
+    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [
@@ -48,6 +49,9 @@ final class JwtChrootSubscriber implements EventSubscriberInterface
 
     public function onJwtCreated(JWTCreatedEvent $event): void
     {
+        if ($event->getUser() instanceof PreviewUser) {
+            $event->setData([...$event->getData(), PreviewUser::JWT_CLAIM => true]);
+        }
         $chrootId = $this->resolveChrootId($event->getUser());
         if (null === $chrootId) {
             return;
@@ -57,6 +61,9 @@ final class JwtChrootSubscriber implements EventSubscriberInterface
 
     public function onJwtAuthenticated(JWTAuthenticatedEvent $event): void
     {
+        if (true === ($event->getPayload()[PreviewUser::JWT_CLAIM] ?? null)) {
+            $event->getToken()->setAttribute(PreviewUser::JWT_CLAIM, true);
+        }
         $chrootId = $event->getPayload()[PreviewChrootResolver::CLAIM] ?? null;
         if (is_numeric($chrootId)) {
             $event->getToken()->setAttribute(PreviewChrootResolver::CLAIM, (int) $chrootId);
@@ -89,7 +96,7 @@ final class JwtChrootSubscriber implements EventSubscriberInterface
     {
         $chroot = $this->nodeChrootResolver->getChroot($user);
         if (null !== $chroot) {
-            return (int) $chroot->getId();
+            return $chroot->getId();
         }
 
         /*
@@ -106,8 +113,6 @@ final class JwtChrootSubscriber implements EventSubscriberInterface
             return is_numeric($chrootId) ? (int) $chrootId : null;
         }
 
-        $chroot = $this->nodeChrootResolver->getChroot($token->getUser());
-
-        return null !== $chroot ? (int) $chroot->getId() : null;
+        return $this->nodeChrootResolver->getChroot($token->getUser())?->getId();
     }
 }
