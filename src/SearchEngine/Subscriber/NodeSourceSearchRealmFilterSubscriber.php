@@ -6,18 +6,13 @@ namespace RZ\Roadiz\CoreBundle\SearchEngine\Subscriber;
 
 use RZ\Roadiz\CoreBundle\Event\NodesSources\NodesSourcesIndexingEvent;
 use RZ\Roadiz\CoreBundle\Model\RealmInterface;
-use RZ\Roadiz\CoreBundle\Preview\User\PreviewUser;
 use RZ\Roadiz\CoreBundle\Realm\RealmResolverInterface;
-use RZ\Roadiz\CoreBundle\SearchEngine\Event\NodeSourceSearchQueryEvent;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
  * Every node-source document holds the ids of the realms of its node (inherited ones
- * included) in `node_realm_ids_is`. Searches leave out the documents gated by a realm
- * the current user is not granted, with the same rules as NodesSourcesRepository:
- * a DENY realm hides the node-source, a HIDE_BLOCKS realm hides blocks (non-reachable
- * node-types). Back-end users are not filtered, preview tokens are.
+ * included) in `node_realm_ids_is`, so that NodeSourceSearchHandler can leave out the
+ * documents gated by a realm the current user is not granted.
  *
  * Node-sources in a realm hiding content (deny or hide_blocks) stay searchable,
  * but only by their title: every other text field is stripped before indexing,
@@ -25,13 +20,12 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  * typed node-type fields) are kept for filters and facets: the realm filter queries
  * leave them out of searches for users the realm does not grant.
  */
-final readonly class NodeSourceSearchRealmFilterSubscriber implements EventSubscriberInterface
+final class NodeSourceSearchRealmFilterSubscriber implements EventSubscriberInterface
 {
     public const REALM_IDS_FIELD = 'node_realm_ids_is';
 
     public function __construct(
-        private RealmResolverInterface $realmResolver,
-        private Security $security,
+        private readonly RealmResolverInterface $realmResolver,
     ) {
     }
 
@@ -58,42 +52,10 @@ final readonly class NodeSourceSearchRealmFilterSubscriber implements EventSubsc
             $title = $assoc['title'] ?? '';
             $lang = \Locale::getPrimaryLanguage($event->getNodeSource()->getTranslation()->getLocale());
             $assoc['collection_txt'] = [$title];
-            $assoc['collection_txt_'.$lang] = $title;
+            $assoc['collection_txt_' . $lang] = $title;
         }
 
         $event->setAssociations($assoc);
-    }
-
-    public function onSearchQuery(NodeSourceSearchQueryEvent $event): void
-    {
-        if ($this->security->isGranted('ROLE_BACKEND_USER') && !PreviewUser::isPreviewToken($this->security->getToken())) {
-            return;
-        }
-
-        $deniedRealmIds = [];
-        $hidingBlocksRealmIds = [];
-        foreach ($this->realmResolver->getDeniedRealms() as $realm) {
-            $id = $realm->getId();
-            if (!is_numeric($id)) {
-                continue;
-            }
-            if (RealmInterface::BEHAVIOUR_DENY === $realm->getBehaviour()) {
-                $deniedRealmIds[] = (int) $id;
-            } elseif (RealmInterface::BEHAVIOUR_HIDE_BLOCKS === $realm->getBehaviour()) {
-                $hidingBlocksRealmIds[] = (int) $id;
-            }
-        }
-
-        if ([] !== $deniedRealmIds) {
-            $event->getQuery()->createFilterQuery('realm_deny')->setQuery(
-                sprintf('*:* -%s:(%s)', self::REALM_IDS_FIELD, implode(' OR ', $deniedRealmIds))
-            );
-        }
-        if ([] !== $hidingBlocksRealmIds) {
-            $event->getQuery()->createFilterQuery('realm_hide_blocks')->setQuery(
-                sprintf('*:* -(%s:(%s) AND node_reachable_b:false)', self::REALM_IDS_FIELD, implode(' OR ', $hidingBlocksRealmIds))
-            );
-        }
     }
 
     #[\Override]
@@ -102,7 +64,6 @@ final readonly class NodeSourceSearchRealmFilterSubscriber implements EventSubsc
         return [
             // After every other indexing subscriber, TreeWalker blocks included (-99)
             NodesSourcesIndexingEvent::class => ['onIndexing', -1000],
-            NodeSourceSearchQueryEvent::class => 'onSearchQuery',
         ];
     }
 }

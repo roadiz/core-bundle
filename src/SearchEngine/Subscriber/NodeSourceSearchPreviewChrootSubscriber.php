@@ -14,11 +14,11 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  * Node ancestors are not indexed: a node-source search cannot be restricted to a chroot subtree,
  * so preview search is refused to chrooted JWTs.
  */
-final readonly class NodeSourceSearchPreviewChrootSubscriber implements EventSubscriberInterface
+final class NodeSourceSearchPreviewChrootSubscriber implements EventSubscriberInterface
 {
     public function __construct(
-        private PreviewResolverInterface $previewResolver,
-        private PreviewChrootResolver $previewChrootResolver,
+        private readonly PreviewResolverInterface $previewResolver,
+        private readonly PreviewChrootResolver $previewChrootResolver
     ) {
     }
 
@@ -29,7 +29,6 @@ final readonly class NodeSourceSearchPreviewChrootSubscriber implements EventSub
         }
     }
 
-    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [

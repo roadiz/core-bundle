@@ -23,14 +23,12 @@ final class RealmsInheritanceRebuildCommand extends Command
         parent::__construct($name);
     }
 
-    #[\Override]
     protected function configure(): void
     {
         $this->addOption('dry-run', null, InputOption::VALUE_NONE, 'List realm nodes to write (and to remove) without changing anything.');
         $this->addOption('prune', null, InputOption::VALUE_NONE, 'Also remove the AUTO realm nodes no longer inherited.');
     }
 
-    #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);

@@ -15,12 +15,12 @@ use RZ\Roadiz\CoreBundle\Realm\RealmResolverInterface;
 use RZ\Roadiz\CoreBundle\Repository\NodesSourcesRepository;
 use Symfony\Bundle\SecurityBundle\Security;
 
-final readonly class AttributeValueRealmExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface
+final class AttributeValueRealmExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface
 {
     public function __construct(
-        private Security $security,
-        private RealmResolverInterface $realmResolver,
-        private NodesSourcesRepository $nodesSourcesRepository,
+        private readonly Security $security,
+        private readonly RealmResolverInterface $realmResolver,
+        private readonly NodesSourcesRepository $nodesSourcesRepository,
     ) {
     }
 
