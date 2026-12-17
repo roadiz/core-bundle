@@ -15,6 +15,7 @@ use RZ\Roadiz\CoreBundle\Entity\RealmNode;
 use RZ\Roadiz\CoreBundle\Model\RealmInterface;
 use RZ\Roadiz\CoreBundle\Repository\AllStatusesNodeRepository;
 use RZ\Roadiz\CoreBundle\Repository\RealmNodeRepository;
+use Symfony\Contracts\Cache\TagAwareCacheInterface;
 
 /**
  * Writes the AUTO realm nodes a node inherits:
@@ -43,6 +44,7 @@ final readonly class RealmNodeInheritance
         private AllStatusesNodeRepository $allStatusesNodeRepository,
         private RealmNodeRepository $realmNodeRepository,
         private NodeTypes $nodeTypes,
+        private TagAwareCacheInterface $cache,
         private RealmCacheInvalidationSubscriber $realmCacheInvalidation,
     ) {
     }
@@ -120,7 +122,7 @@ final readonly class RealmNodeInheritance
         $behaviours = [];
         foreach ($unitOfWork->getScheduledEntityUpdates() as $entity) {
             if ($entity instanceof Realm && null !== $entity->getId() && \array_key_exists('behaviour', $unitOfWork->getEntityChangeSet($entity))) {
-                $behaviours[$entity->getId()] = $entity->getBehaviour();
+                $behaviours[(int) $entity->getId()] = $entity->getBehaviour();
             }
         }
         if ([] === $insertedNodes && [] === $joinedNodes && [] === $movedNodes && [] === $behaviours) {
@@ -129,7 +131,7 @@ final readonly class RealmNodeInheritance
         $deletedIds = [];
         foreach ($unitOfWork->getScheduledEntityDeletions() as $entity) {
             if ($entity instanceof RealmNode && null !== $entity->getId()) {
-                $deletedIds[$entity->getId()] = true;
+                $deletedIds[(int) $entity->getId()] = true;
             }
         }
 
@@ -168,6 +170,7 @@ final readonly class RealmNodeInheritance
 
             return $memo[spl_object_id($node)];
         };
+        /** @var callable(Node): State $parentStateOf */
         $parentStateOf = fn (Node $node): array => null === $node->getParent()
             ? ['root' => [], 'block' => []]
             : $stateOf($node->getParent())[0];
@@ -176,7 +179,7 @@ final readonly class RealmNodeInheritance
             $existing = array_column($scheduledRows[$key] ?? [], 'realmId', 'realmId');
             foreach (array_keys($stateOf($node)[1]) as $realmId) {
                 if (!isset($existing[$realmId])) {
-                    $this->scheduleRealmNode($manager, $node, $realms[$realmId] ?? null, $realmId);
+                    $this->scheduleRealmNode($manager, $node, $realms[$realmId] ?? null, (int) $realmId);
                 }
             }
         }
@@ -626,8 +629,8 @@ final readonly class RealmNodeInheritance
         $realm = $realmNode->getRealm();
 
         return [
-            'id' => $realmNode->getId(),
-            'realmId' => $realm->getId() ?? -spl_object_id($realm),
+            'id' => null === $realmNode->getId() ? null : (int) $realmNode->getId(),
+            'realmId' => (int) ($realm->getId() ?? -spl_object_id($realm)),
             'inheritanceType' => $realmNode->getInheritanceType(),
             'behaviour' => $realm->getBehaviour(),
             'realmName' => (string) $realm->getName(),
@@ -646,13 +649,14 @@ final readonly class RealmNodeInheritance
     }
 
     /**
-     * Bulk writes raise no Doctrine event: realm decisions are invalidated, public responses of the nodes getting or
-     * losing a realm node purged, and these nodes reported (search index), after the flush when in one.
+     * Bulk writes raise no Doctrine event: realm decisions are invalidated here, public responses of the nodes getting
+     * or losing a realm node purged, and these nodes reported (search index), after the flush when in one.
      *
      * @param list<int> $nodeIds
      */
     private function invalidateCache(array $nodeIds, bool $flushing = false): void
     {
+        $this->cache->invalidateTags([RealmResolver::CACHE_TAG]);
         $this->realmCacheInvalidation->purgeNodes($nodeIds, $flushing);
     }
 

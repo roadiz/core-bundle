@@ -17,11 +17,12 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * is only visible inside the chroot, published content stays visible everywhere.
  *
  * The chroot comes from the `chroot_id` JWT claim, copied onto the security token
- * when the JWT is authenticated (see JwtChrootSubscriber).
+ * when the JWT is authenticated (see JwtChrootSubscriber). The claim is frozen until
+ * the JWT expires: a chroot change only applies to JWTs issued afterward.
  */
 final readonly class PreviewChrootResolver
 {
-    public const string CLAIM = 'chroot_id';
+    public const CLAIM = 'chroot_id';
 
     public function __construct(
         private PreviewResolverInterface $previewResolver,
@@ -95,9 +96,14 @@ final readonly class PreviewChrootResolver
     public function isPreviewable(NodesSources $nodeSource): bool
     {
         $nodeIds = $this->getPreviewableNodeIds();
+        if (null === $nodeIds) {
+            return true;
+        }
+        $publishedAt = $nodeSource->getPublishedAt();
+        if ($nodeSource->getNode()->isPublished() && null !== $publishedAt && $publishedAt <= new \DateTime()) {
+            return true;
+        }
 
-        return null === $nodeIds
-            || $nodeSource->isPublished()
-            || \in_array($nodeSource->getNode()->getId(), $nodeIds, true);
+        return \in_array($nodeSource->getNode()->getId(), $nodeIds, true);
     }
 }
