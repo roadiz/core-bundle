@@ -8,9 +8,9 @@ use RZ\Roadiz\Core\AbstractEntities\PersistableInterface;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
 use RZ\Roadiz\CoreBundle\Repository\NodesSourcesRepository;
 
-final class NodesSourcesBreadcrumbsFactory implements BreadcrumbsFactoryInterface
+final readonly class NodesSourcesBreadcrumbsFactory implements BreadcrumbsFactoryInterface
 {
-    public function __construct(private readonly NodesSourcesRepository $nodesSourcesRepository)
+    public function __construct(private NodesSourcesRepository $nodesSourcesRepository)
     {
     }
 
@@ -19,7 +19,8 @@ final class NodesSourcesBreadcrumbsFactory implements BreadcrumbsFactoryInterfac
      * Parents realms deny to the current user are left out, with the same rules as
      * the repository reads. Publication is not checked, as in previous versions.
      */
-    public function create(?PersistableInterface $entity): ?BreadcrumbsInterface
+    #[\Override]
+    public function create(?PersistableInterface $entity, bool $onlyVisible = true): ?BreadcrumbsInterface
     {
         if (!$entity instanceof NodesSources) {
             return null;
@@ -31,10 +32,7 @@ final class NodesSourcesBreadcrumbsFactory implements BreadcrumbsFactoryInterfac
 
         $parents = [];
         while (null !== $entity = $entity->getParent()) {
-            if (
-                null !== $entity->getNode()
-                && $entity->getNode()->isVisible()
-            ) {
+            if (!$onlyVisible || $entity->getNode()->isVisible()) {
                 $parents[] = $entity;
             }
         }
@@ -42,7 +40,7 @@ final class NodesSourcesBreadcrumbsFactory implements BreadcrumbsFactoryInterfac
             return new Breadcrumbs([]);
         }
 
-        $readableIds = $this->nodesSourcesRepository->findIdsNotFilteredByRealms(
+        $readableIds = $this->nodesSourcesRepository->findIdsNotDeniedByRealms(
             array_filter(array_map(fn (NodesSources $parent) => $parent->getId(), $parents))
         );
 
