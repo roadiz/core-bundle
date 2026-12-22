@@ -17,20 +17,24 @@ use RZ\Roadiz\CoreBundle\Doctrine\Event\QueryNodesSourcesEvent;
 use RZ\Roadiz\CoreBundle\Doctrine\ORM\SimpleQueryBuilder;
 use RZ\Roadiz\CoreBundle\Entity\Node;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
-use RZ\Roadiz\CoreBundle\Entity\NodesToNodes;
 use RZ\Roadiz\CoreBundle\Entity\NodeType;
 use RZ\Roadiz\CoreBundle\Entity\RealmNode;
 use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
+use RZ\Roadiz\CoreBundle\Exception\SolrServerNotAvailableException;
 use RZ\Roadiz\CoreBundle\Model\RealmInterface;
 use RZ\Roadiz\CoreBundle\Preview\PreviewResolverInterface;
 use RZ\Roadiz\CoreBundle\Preview\User\PreviewUser;
 use RZ\Roadiz\CoreBundle\Realm\RealmResolverInterface;
+use RZ\Roadiz\CoreBundle\SearchEngine\NodeSourceSearchHandlerInterface;
+use RZ\Roadiz\CoreBundle\SearchEngine\SolrSearchResultItem;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Contracts\EventDispatcher\Event;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Service\Attribute\Required;
 
 /**
+ * EntityRepository that implements search engine query with Solr.
+ *
  * @template T of NodesSources
  *
  * @extends StatusAwareRepository<T|NodesSources>
@@ -39,10 +43,11 @@ use Symfony\Contracts\Service\Attribute\Required;
  */
 class NodesSourcesRepository extends StatusAwareRepository
 {
+    private ?NodeSourceSearchHandlerInterface $nodeSourceSearchHandler;
     /**
      * Setter-injected (not constructor-injected) so this reaches the generated
      * per-node-type NS*Repository subclasses, whose hand-generated constructors
-     * forward a fixed 5-argument call to parent::__construct() and would silently
+     * forward a fixed argument list to parent::__construct() and would silently
      * drop any new constructor parameter added here.
      */
     private ?RealmResolverInterface $realmResolver = null;
@@ -56,9 +61,11 @@ class NodesSourcesRepository extends StatusAwareRepository
         PreviewResolverInterface $previewResolver,
         EventDispatcherInterface $dispatcher,
         Security $security,
+        ?NodeSourceSearchHandlerInterface $nodeSourceSearchHandler,
         string $entityClass = NodesSources::class,
     ) {
         parent::__construct($registry, $entityClass, $previewResolver, $dispatcher, $security);
+        $this->nodeSourceSearchHandler = $nodeSourceSearchHandler;
     }
 
     #[Required]
@@ -79,7 +86,6 @@ class NodesSourcesRepository extends StatusAwareRepository
     /**
      * @return Event
      */
-    #[\Override]
     protected function dispatchQueryBuilderBuildEvent(QueryBuilder $qb, string $property, mixed $value): object
     {
         // @phpstan-ignore-next-line
@@ -91,7 +97,6 @@ class NodesSourcesRepository extends StatusAwareRepository
     /**
      * @return Event
      */
-    #[\Override]
     protected function dispatchQueryBuilderApplyEvent(QueryBuilder $qb, string $property, mixed $value): object
     {
         // @phpstan-ignore-next-line
@@ -103,7 +108,6 @@ class NodesSourcesRepository extends StatusAwareRepository
     /**
      * @return Event
      */
-    #[\Override]
     protected function dispatchQueryEvent(Query $query): object
     {
         // @phpstan-ignore-next-line
@@ -176,7 +180,6 @@ class NodesSourcesRepository extends StatusAwareRepository
     /**
      * Bind parameters to generated query.
      */
-    #[\Override]
     protected function applyFilterByCriteria(array &$criteria, QueryBuilder $qb): void
     {
         /*
@@ -196,9 +199,6 @@ class NodesSourcesRepository extends StatusAwareRepository
         }
     }
 
-    /**
-     * @return T|null
-     */
     public function findOneByIdentifierAndTranslation(
         string $identifier,
         ?TranslationInterface $translation,
@@ -258,7 +258,6 @@ class NodesSourcesRepository extends StatusAwareRepository
         return $query->getOneOrNullResult();
     }
 
-    #[\Override]
     public function alterQueryBuilderWithAuthorizationChecker(
         QueryBuilder $qb,
         string $prefix = EntityRepository::NODESSOURCES_ALIAS,
@@ -470,15 +469,9 @@ class NodesSourcesRepository extends StatusAwareRepository
         // Add ordering
         if (null !== $orderBy) {
             foreach ($orderBy as $key => $value) {
-                if (\str_contains((string) $key, 'node.')) {
+                if (\str_contains($key, 'node.')) {
                     $simpleKey = str_replace('node.', '', $key);
                     $qb->addOrderBy(static::NODE_ALIAS.'.'.$simpleKey, $value);
-                } elseif (
-                    !$this->getClassMetadata()->hasField($key)
-                    && !$this->getClassMetadata()->hasAssociation($key)
-                    && $this->hasJoinedNode($qb, static::NODESSOURCES_ALIAS)
-                ) {
-                    $qb->addOrderBy(static::NODE_ALIAS.'.'.$key, $value);
                 } else {
                     $qb->addOrderBy(static::NODESSOURCES_ALIAS.'.'.$key, $value);
                 }
@@ -500,8 +493,10 @@ class NodesSourcesRepository extends StatusAwareRepository
      * not a Backend user and if authorizationChecker is defined.
      *
      * This method allows to pre-filter Nodes with a given translation.
+     *
+     * @return QueryBuilder
      */
-    protected function getCountContextualQuery(array &$criteria): QueryBuilder
+    protected function getCountContextualQuery(array &$criteria)
     {
         $qb = $this->createQueryBuilder(static::NODESSOURCES_ALIAS);
         $this->joinNodeOnce($qb);
@@ -524,7 +519,6 @@ class NodesSourcesRepository extends StatusAwareRepository
      * @throws \Doctrine\ORM\NoResultException
      * @throws NonUniqueResultException
      */
-    #[\Override]
     public function countBy(mixed $criteria): int
     {
         $query = $this->getCountContextualQuery($criteria);
@@ -564,9 +558,8 @@ class NodesSourcesRepository extends StatusAwareRepository
      * @param int|null $limit
      * @param int|null $offset
      *
-     * @return array<T>
+     * @return array<NodesSources>
      */
-    #[\Override]
     public function findBy(
         array $criteria,
         ?array $orderBy = null,
@@ -611,11 +604,8 @@ class NodesSourcesRepository extends StatusAwareRepository
      * A secure findOneBy with which user must be a backend user
      * to see unpublished nodes.
      *
-     * @return T|null
-     *
      * @throws NonUniqueResultException
      */
-    #[\Override]
     public function findOneBy(
         array $criteria,
         ?array $orderBy = null,
@@ -644,9 +634,43 @@ class NodesSourcesRepository extends StatusAwareRepository
     }
 
     /**
-     * @return T|null
+     * Search nodes sources by using Solr search engine.
+     *
+     * @param string $query Solr query string (for example: `text:Lorem Ipsum`)
+     * @param int    $limit Result number to fetch (default: all)
+     *
+     * @return array<SolrSearchResultItem<NodesSources>>
      */
-    public function findOneByNodeAndTranslation(Node $node, ?TranslationInterface $translation): ?NodesSources
+    public function findBySearchQuery(string $query, int $limit = 25): array
+    {
+        if (null !== $this->nodeSourceSearchHandler) {
+            try {
+                $this->nodeSourceSearchHandler->boostByUpdateDate();
+                $arguments = [];
+                if ($this->isDisplayingNotPublishedNodes()) {
+                    $arguments['status'] = ['<=', NodeStatus::PUBLISHED];
+                }
+                if ($this->isDisplayingAllNodesStatuses()) {
+                    $arguments['status'] = ['<=', NodeStatus::DELETED];
+                }
+
+                if ($limit > 0) {
+                    return $this->nodeSourceSearchHandler->search($query, $arguments, $limit)->getResultItems();
+                }
+
+                return $this->nodeSourceSearchHandler->search($query, $arguments, 999999)->getResultItems();
+            } catch (SolrServerNotAvailableException $exception) {
+                return [];
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * @return mixed|null
+     */
+    public function findOneByNodeAndTranslation(Node $node, ?TranslationInterface $translation)
     {
         $qb = $this->createQueryBuilder(static::NODESSOURCES_ALIAS);
 
@@ -670,7 +694,6 @@ class NodesSourcesRepository extends StatusAwareRepository
      * Extends EntityRepository to make join possible with «node.» prefix.
      * Required if making search with EntityListManager and filtering by node criteria.
      */
-    #[\Override]
     protected function prepareComparisons(array &$criteria, QueryBuilder $qb, string $alias): QueryBuilder
     {
         $simpleQB = new SimpleQueryBuilder($qb);
@@ -684,7 +707,7 @@ class NodesSourcesRepository extends StatusAwareRepository
 
             if (!$event->isPropagationStopped()) {
                 $baseKey = $simpleQB->getParameterKey($key);
-                if (\str_contains((string) $key, 'node.')) {
+                if (\str_contains($key, 'node.')) {
                     $this->joinNodeOnce($qb, $alias);
                     $prefix = static::NODE_ALIAS.'.';
                     $simpleKey = str_replace('node.', '', $key);
@@ -698,7 +721,6 @@ class NodesSourcesRepository extends StatusAwareRepository
         return $qb;
     }
 
-    #[\Override]
     protected function createSearchBy(
         string $pattern,
         QueryBuilder $qb,
@@ -713,7 +735,6 @@ class NodesSourcesRepository extends StatusAwareRepository
         return $qb;
     }
 
-    #[\Override]
     public function searchBy(
         string $pattern,
         array $criteria = [],
@@ -722,47 +743,20 @@ class NodesSourcesRepository extends StatusAwareRepository
         ?int $offset = null,
         string $alias = EntityRepository::DEFAULT_ALIAS,
     ): array {
-        return parent::searchBy($pattern, $criteria, $this->prefixNodeOrderFields($orders), $limit, $offset, static::NODESSOURCES_ALIAS);
-    }
-
-    /**
-     * @param array<non-empty-string, 'ASC'|'DESC'> $orders
-     *
-     * @return array<non-empty-string, 'ASC'|'DESC'>
-     */
-    private function prefixNodeOrderFields(array $orders): array
-    {
-        $prefixed = [];
-        foreach ($orders as $key => $value) {
-            if (
-                !\str_contains($key, '.')
-                && !$this->getClassMetadata()->hasField($key)
-                && !$this->getClassMetadata()->hasAssociation($key)
-            ) {
-                $prefixed['node.'.$key] = $value;
-            } else {
-                $prefixed[$key] = $value;
-            }
-        }
-
-        return $prefixed;
+        return parent::searchBy($pattern, $criteria, $orders, $limit, $offset, static::NODESSOURCES_ALIAS);
     }
 
     /**
      * @param array<class-string<NodesSources>> $nodeSourceClasses
-     *
-     * @return array<T>
      */
     public function findByNodesSourcesAndFieldNameAndTranslation(
         NodesSources $nodesSources,
         string $fieldName,
         array $nodeSourceClasses = [],
-    ): array {
+    ): ?array {
         $qb = $this->createQueryBuilder(static::NODESSOURCES_ALIAS);
         $this->joinNodeOnce($qb);
-        $qb->addSelect('ua')
-            ->leftJoin(static::NODESSOURCES_ALIAS.'.urlAliases', 'ua')
-            ->innerJoin(static::NODE_ALIAS.'.aNodes', 'ntn')
+        $qb->innerJoin(static::NODE_ALIAS.'.aNodes', 'ntn')
             ->andWhere($qb->expr()->eq('ntn.fieldName', ':fieldName'))
             ->andWhere($qb->expr()->eq('ntn.nodeA', ':nodeA'))
             ->andWhere($qb->expr()->eq(static::NODESSOURCES_ALIAS.'.translation', ':translation'))
@@ -789,76 +783,7 @@ class NodesSourcesRepository extends StatusAwareRepository
     }
 
     /**
-     * Batch version of findByNodesSourcesAndFieldNameAndTranslation(), for several nodes
-     * sharing the same translation. Same publication and Realm filters.
-     * Allowed node-types are not filtered here.
-     *
-     * @param array<int|string> $nodeIds
-     * @param array<string>     $fieldNames
-     *
-     * @return array<int|string, array<string, array<T>>> Referenced node-sources indexed by referencing node ID and field name, in position order
-     */
-    public function findByNodeIdsAndFieldNamesAndTranslation(
-        array $nodeIds,
-        array $fieldNames,
-        TranslationInterface $translation,
-    ): array {
-        if ([] === $nodeIds || [] === $fieldNames) {
-            return [];
-        }
-
-        /*
-         * Links are fetched as scalars: a node referenced by several nodes or fields must appear
-         * in each list, which an entity hydration of the referenced sources would merge.
-         */
-        $links = $this->getEntityManager()->createQueryBuilder()
-            ->select('IDENTITY(ntn.nodeA) AS nodeAId', 'IDENTITY(ntn.nodeB) AS nodeBId', 'ntn.fieldName AS fieldName')
-            ->from(NodesToNodes::class, 'ntn')
-            ->andWhere('ntn.nodeA IN (:nodeIds)')
-            ->andWhere('ntn.fieldName IN (:fieldNames)')
-            ->addOrderBy('ntn.position', 'ASC')
-            ->setParameter('nodeIds', array_values($nodeIds))
-            ->setParameter('fieldNames', array_values($fieldNames))
-            ->getQuery()
-            ->getScalarResult();
-
-        if ([] === $links) {
-            return [];
-        }
-
-        $qb = $this->createQueryBuilder(static::NODESSOURCES_ALIAS);
-        $this->joinNodeOnce($qb);
-        $qb->select([static::NODESSOURCES_ALIAS, static::NODE_ALIAS, 'ua'])
-            ->leftJoin(static::NODESSOURCES_ALIAS.'.urlAliases', 'ua')
-            ->andWhere($qb->expr()->in(static::NODE_ALIAS.'.id', ':referencedNodeIds'))
-            ->andWhere($qb->expr()->eq(static::NODESSOURCES_ALIAS.'.translation', ':translation'))
-            ->setParameter('referencedNodeIds', array_values(array_unique(array_column($links, 'nodeBId'))))
-            ->setParameter('translation', $translation);
-
-        $this->alterQueryBuilderWithAuthorizationChecker($qb);
-        $this->filterByDeniedRealms($qb);
-
-        $sourcesByNodeId = [];
-        /** @var T $nodeSource */
-        foreach ($qb->getQuery()->getResult() as $nodeSource) {
-            // Fetched nodes always have an ID.
-            $sourcesByNodeId[(int) $nodeSource->getNode()->getId()] = $nodeSource;
-        }
-
-        $references = [];
-        foreach ($links as $link) {
-            $reference = $sourcesByNodeId[$link['nodeBId']] ?? null;
-            // Keyed by referenced node ID: duplicate links are merged, as the single-item query hydration does.
-            if (null !== $reference) {
-                $references[$link['nodeAId']][$link['fieldName']][$link['nodeBId']] ??= $reference;
-            }
-        }
-
-        return array_map(fn (array $fields) => array_map(array_values(...), $fields), $references);
-    }
-
-    /**
-     * @return array<T>
+     * @return array<NodesSources>
      */
     public function findByNode(Node $node): array
     {
@@ -883,7 +808,6 @@ class NodesSourcesRepository extends StatusAwareRepository
         return $qb->getQuery()->getResult();
     }
 
-    #[\Override]
     protected function classicLikeComparison(
         string $pattern,
         QueryBuilder $qb,
@@ -915,7 +839,9 @@ class NodesSourcesRepository extends StatusAwareRepository
     ): array {
         $parentsNodeSources = [];
 
-        $criteria ??= [];
+        if (null === $criteria) {
+            $criteria = [];
+        }
 
         $parent = $nodeSource;
 
@@ -1116,7 +1042,9 @@ class NodesSourcesRepository extends StatusAwareRepository
             $defaultCriteria = array_merge($defaultCriteria, $criteria);
         }
 
-        $order ??= [];
+        if (null === $order) {
+            $order = [];
+        }
 
         $order['node.position'] = 'DESC';
 
@@ -1154,7 +1082,9 @@ class NodesSourcesRepository extends StatusAwareRepository
             $defaultCriteria = array_merge($defaultCriteria, $criteria);
         }
 
-        $order ??= [];
+        if (null === $order) {
+            $order = [];
+        }
 
         $order['node.position'] = 'ASC';
 
