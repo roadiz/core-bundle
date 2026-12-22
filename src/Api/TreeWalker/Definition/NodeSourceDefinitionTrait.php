@@ -9,7 +9,6 @@ use RZ\Roadiz\CoreBundle\Api\TreeWalker\NodeSourceWalkerContext;
 use RZ\Roadiz\CoreBundle\Bag\NodeTypes;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
 use RZ\Roadiz\CoreBundle\Entity\NodeType;
-use RZ\Roadiz\CoreBundle\Repository\EntityRepository;
 use RZ\Roadiz\CoreBundle\Repository\NodesSourcesRepository;
 
 trait NodeSourceDefinitionTrait
@@ -21,10 +20,9 @@ trait NodeSourceDefinitionTrait
 
     protected function getQueryBuilder(
         NodesSources $parent,
-        bool $onlyVisible = true,
     ): QueryBuilder {
-        if (!$this->context instanceof NodeSourceWalkerContext) {
-            throw new \InvalidArgumentException('Context should be instance of '.NodeSourceWalkerContext::class);
+        if (!($this->context instanceof NodeSourceWalkerContext)) {
+            throw new \InvalidArgumentException('Context should be instance of ' . NodeSourceWalkerContext::class);
         }
 
         $nodeTypes = $this->getNodeTypes($this->context->getNodeTypesBag());
@@ -36,25 +34,26 @@ trait NodeSourceDefinitionTrait
         }
 
         /** @var NodesSourcesRepository $repository */
-        $repository = $this->context->getRepository($entityName);
+        $repository = $this->context->getManagerRegistry()->getRepository($entityName);
 
         $alias = 'o';
         $qb = $repository->alterQueryBuilderWithAuthorizationChecker(
             $repository->createQueryBuilder($alias),
             $alias
         );
-        $repository->joinNodeOnce($qb, $alias);
-        // Same realm rules as every other node-source read: children_count follows
-        $repository->filterByDeniedRealms($qb);
-        $qb->select([$alias, EntityRepository::NODE_ALIAS])
-            ->andWhere(EntityRepository::NODE_ALIAS.'.parent = :parent')
-            ->andWhere($alias.'.translation = :translation')
-            ->addOrderBy(EntityRepository::NODE_ALIAS.'.position', 'ASC')
+
+        $qb->select([$alias, 'node'])
+            ->innerJoin($alias . '.node', 'node')
+            ->andWhere('node.parent = :parent')
+            ->andWhere($alias . '.translation = :translation')
+            ->addOrderBy('node.position', 'ASC')
             ->setParameter('parent', $parent->getNode())
             ->setParameter('translation', $parent->getTranslation());
+        // Same realm rules as every other node-source read: children_count follows
+        $repository->filterByDeniedRealms($qb, 'node.id');
 
-        if ($onlyVisible) {
-            $qb->andWhere(EntityRepository::NODE_ALIAS.'.visible = :visible')
+        if ($this->onlyVisible) {
+            $qb->andWhere('node.visible = :visible')
                 ->setParameter('visible', true);
         }
         if (NodesSources::class === $entityName) {

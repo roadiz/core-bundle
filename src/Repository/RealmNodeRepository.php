@@ -64,9 +64,10 @@ final class RealmNodeRepository extends EntityRepository
         }
 
         $qb = $this->getEntityManager()->createQueryBuilder();
-        $qb->select('ns.id AS id', 'n.nodeTypeName AS nodeTypeName')
+        $qb->select('ns.id AS id', 'nt.name AS nodeTypeName')
             ->from(NodesSources::class, 'ns')
-            ->innerJoin('ns.node', 'n');
+            ->innerJoin('ns.node', 'n')
+            ->innerJoin('n.nodeType', 'nt');
         $conditions = [];
         if ([] !== $nodeIds) {
             $conditions[] = $qb->expr()->in('ns.node', ':nodeIds');
@@ -172,7 +173,7 @@ final class RealmNodeRepository extends EntityRepository
         $nodeTable = $this->getEntityManager()->getClassMetadata(Node::class)->getTableName();
         $sql = sprintf(
             'INSERT INTO %1$s (node_id, realm_id, inheritance_type) SELECT n.id, :realmId, :auto FROM %2$s n'
-            .' WHERE n.id IN (:nodeIds) ON DUPLICATE KEY UPDATE %1$s.id = %1$s.id',
+            . ' WHERE n.id IN (:nodeIds) ON DUPLICATE KEY UPDATE %1$s.id = %1$s.id',
             $table,
             $nodeTable
         );
@@ -183,7 +184,7 @@ final class RealmNodeRepository extends EntityRepository
                 : ['', ''];
             $sql = sprintf(
                 'INSERT INTO %1$s (%3$snode_id, realm_id, inheritance_type) SELECT %4$sn.id, :realmId, :auto FROM %2$s n'
-                .' WHERE n.id IN (:nodeIds) ON CONFLICT (node_id, realm_id) DO NOTHING',
+                . ' WHERE n.id IN (:nodeIds) ON CONFLICT (node_id, realm_id) DO NOTHING',
                 $table,
                 $nodeTable,
                 $idColumn,

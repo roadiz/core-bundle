@@ -19,7 +19,7 @@ final class RealmNodeType extends AbstractType
             'label' => 'realm_node.realm',
             'help' => 'realm_node.realm.help',
             'placeholder' => 'realm_node.realm.placeholder',
-            'required' => true,
+            'required' => false,
         ])->add('inheritanceType', ChoiceType::class, [
             'label' => 'realm_node.inheritanceType',
             'help' => 'realm_node.inheritanceType.help',
@@ -27,9 +27,9 @@ final class RealmNodeType extends AbstractType
             // AUTO realm nodes are written by Roadiz on inheriting nodes only: one written by hand would be removed
             // when inherited realm nodes are cleaned or rebuilt with --prune.
             'choices' => [
-                'realm_node.'.RealmInterface::INHERITANCE_ROOT => RealmInterface::INHERITANCE_ROOT,
-                'realm_node.'.RealmInterface::INHERITANCE_NONE => RealmInterface::INHERITANCE_NONE,
-            ],
+                'realm_node.' . RealmInterface::INHERITANCE_ROOT => RealmInterface::INHERITANCE_ROOT,
+                'realm_node.' . RealmInterface::INHERITANCE_NONE => RealmInterface::INHERITANCE_NONE,
+            ]
         ]);
     }
 

@@ -30,7 +30,6 @@ use RZ\Roadiz\CoreBundle\Event\Realm\NodeJoinedRealmEvent;
 use RZ\Roadiz\CoreBundle\Event\Realm\NodeLeftRealmEvent;
 use RZ\Roadiz\CoreBundle\Event\Realm\RealmNodesBulkWrittenEvent;
 use RZ\Roadiz\CoreBundle\Event\Tag\TagUpdatedEvent;
-use RZ\Roadiz\CoreBundle\Repository\AllStatusesNodeRepository;
 use RZ\Roadiz\CoreBundle\Repository\NodeRepository;
 use RZ\Roadiz\CoreBundle\SearchEngine\Message\SolrDeleteMessage;
 use RZ\Roadiz\CoreBundle\SearchEngine\Message\SolrReindexMessage;
@@ -61,7 +60,7 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
     public function __construct(
         private readonly MessageBusInterface $messageBus,
         private readonly ?ReservedFieldResolver $reservedFieldResolver = null,
-        private readonly ?AllStatusesNodeRepository $allStatusesNodeRepository = null,
+        private readonly ?NodeRepository $nodeRepository = null,
         private readonly int $batchSize = 500,
     ) {
     }
@@ -189,7 +188,7 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
     {
         $sent = [];
         foreach (array_chunk($event->getNodeIds(), max(1, $this->batchSize)) as $chunk) {
-            $nodeIds = $this->allStatusesNodeRepository?->findIdsWithAncestors($chunk) ?? $chunk;
+            $nodeIds = $this->nodeRepository?->findIdsWithAncestors($chunk) ?? $chunk;
             foreach ($nodeIds as $nodeId) {
                 if (isset($sent[$nodeId])) {
                     continue;
@@ -200,6 +199,9 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
         }
     }
 
+    /**
+     * @param Event $event
+     */
     public function onSolariumNodeWorkflowComplete(Event $event): void
     {
         $node = $event->getSubject();
@@ -211,6 +213,8 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
     /**
      * Update or create Solr document for current Node-source.
      *
+     * @param NodesSourcesUpdatedEvent $event
+     *
      * @throws \Exception
      */
     public function onSolariumSingleUpdate(NodesSourcesUpdatedEvent $event): void
@@ -220,6 +224,8 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
 
     /**
      * Delete solr document for current Node-source.
+     *
+     * @param NodesSourcesDeletedEvent $event
      */
     public function onSolariumSingleDelete(NodesSourcesDeletedEvent $event): void
     {
@@ -228,6 +234,8 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
 
     /**
      * Delete solr documents for each Node sources.
+     *
+     * @param NodeDeletedEvent $event
      */
     public function onSolariumNodeDelete(NodeDeletedEvent $event): void
     {
@@ -236,6 +244,8 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
 
     /**
      * Update or create solr documents for each Node sources.
+     *
+     * @param FilterNodeEvent $event
      *
      * @throws \Exception
      */
@@ -253,6 +263,8 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
 
     /**
      * Delete solr documents for each Document translation.
+     *
+     * @param FilterDocumentEvent $event
      */
     public function onSolariumDocumentDelete(FilterDocumentEvent $event): void
     {
@@ -264,6 +276,8 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
 
     /**
      * Update or create solr documents for each Document translation.
+     *
+     * @param FilterDocumentEvent $event
      *
      * @throws \Exception
      */
@@ -278,8 +292,9 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
     /**
      * Update solr documents linked to current event Tag.
      *
-     * @throws \Exception
+     * @param TagUpdatedEvent $event
      *
+     * @throws \Exception
      * @deprecated This can lead to a timeout if more than 500 nodes use that tag!
      */
     public function onSolariumTagUpdate(TagUpdatedEvent $event): void
@@ -290,8 +305,9 @@ final class SolariumSubscriber implements EventSubscriberInterface, ResetInterfa
     /**
      * Update solr documents linked to current event Folder.
      *
-     * @throws \Exception
+     * @param FolderUpdatedEvent $event
      *
+     * @throws \Exception
      * @deprecated This can lead to a timeout if more than 500 documents use that folder!
      */
     public function onSolariumFolderUpdate(FolderUpdatedEvent $event): void

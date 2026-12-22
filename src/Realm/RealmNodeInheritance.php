@@ -6,14 +6,12 @@ namespace RZ\Roadiz\CoreBundle\Realm;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
-use RZ\Roadiz\CoreBundle\Bag\NodeTypes;
 use RZ\Roadiz\CoreBundle\Doctrine\EventSubscriber\RealmCacheInvalidationSubscriber;
 use RZ\Roadiz\CoreBundle\Entity\Node;
-use RZ\Roadiz\CoreBundle\Entity\NodeType;
 use RZ\Roadiz\CoreBundle\Entity\Realm;
 use RZ\Roadiz\CoreBundle\Entity\RealmNode;
 use RZ\Roadiz\CoreBundle\Model\RealmInterface;
-use RZ\Roadiz\CoreBundle\Repository\AllStatusesNodeRepository;
+use RZ\Roadiz\CoreBundle\Repository\NodeRepository;
 use RZ\Roadiz\CoreBundle\Repository\RealmNodeRepository;
 use Symfony\Contracts\Cache\TagAwareCacheInterface;
 
@@ -37,15 +35,14 @@ use Symfony\Contracts\Cache\TagAwareCacheInterface;
  * @phpstan-type Missing array{nodeId: int, realmId: int, realmName: string}
  * @phpstan-type Result array{missing: list<Missing>, removed: list<Missing>, written: int, kept: list<int>, nodeIds: list<int>}
  */
-final readonly class RealmNodeInheritance
+final class RealmNodeInheritance
 {
     public function __construct(
-        private ManagerRegistry $managerRegistry,
-        private AllStatusesNodeRepository $allStatusesNodeRepository,
-        private RealmNodeRepository $realmNodeRepository,
-        private NodeTypes $nodeTypes,
-        private TagAwareCacheInterface $cache,
-        private RealmCacheInvalidationSubscriber $realmCacheInvalidation,
+        private readonly ManagerRegistry $managerRegistry,
+        private readonly NodeRepository $nodeRepository,
+        private readonly RealmNodeRepository $realmNodeRepository,
+        private readonly TagAwareCacheInterface $cache,
+        private readonly RealmCacheInvalidationSubscriber $realmCacheInvalidation,
     ) {
     }
 
@@ -151,10 +148,9 @@ final readonly class RealmNodeInheritance
             }
         }
 
-        $blockTypes = $this->blockNodeTypeNames();
         /** @var array<int, array{State, array<int, true>}> $memo */
         $memo = [];
-        $stateOf = function (Node $node) use (&$memo, $insertedNodes, $savedRows, $scheduledRows, $blockTypes): array {
+        $stateOf = function (Node $node) use (&$memo, $insertedNodes, $savedRows, $scheduledRows): array {
             $state = ['root' => [], 'block' => []];
             foreach ([...array_reverse(self::ancestors($node)), $node] as $lineageNode) {
                 $key = spl_object_id($lineageNode);
@@ -163,7 +159,7 @@ final readonly class RealmNodeInheritance
                     if (!isset($insertedNodes[$key])) {
                         $rows = [...$savedRows[(int) $lineageNode->getId()] ?? [], ...$rows];
                     }
-                    $memo[$key] = $this->nodeState($state, $lineageNode->getNodeTypeName(), $rows, $blockTypes, false);
+                    $memo[$key] = $this->nodeState($state, self::isBlock($lineageNode), $rows, false);
                 }
                 [$state] = $memo[$key];
             }
@@ -316,7 +312,7 @@ final readonly class RealmNodeInheritance
      */
     public function rebuild(bool $dryRun = false, bool $prune = false): array
     {
-        $result = $this->walk($this->allStatusesNodeRepository->findTreeLevel(null), [], null, $prune, true, [], $dryRun);
+        $result = $this->walk($this->nodeRepository->findTreeLevel(null), [], null, $prune, true, [], $dryRun);
         if ($result['written'] > 0) {
             $this->invalidateCache($result['nodeIds']);
         }
@@ -344,17 +340,18 @@ final readonly class RealmNodeInheritance
     ): array {
         $ancestors = self::ancestors($node);
         $rowsByNode = [];
-        foreach (self::withBehaviours($this->realmNodeRepository->findInheritanceRowsByNodeIds(
-            array_map(fn (Node $ancestor) => $ancestor->getId(), $ancestors),
-            $realmId
-        ), $behaviours) as $row) {
+        foreach (
+            self::withBehaviours($this->realmNodeRepository->findInheritanceRowsByNodeIds(
+                array_map(fn (Node $ancestor) => $ancestor->getId(), $ancestors),
+                $realmId
+            ), $behaviours) as $row
+        ) {
             $rowsByNode[$row['nodeId']][] = $row;
         }
 
-        $blockTypes = $this->blockNodeTypeNames();
         $state = ['root' => [], 'block' => []];
         foreach (array_reverse($ancestors) as $ancestor) {
-            [$state] = $this->nodeState($state, $ancestor->getNodeTypeName(), $rowsByNode[(int) $ancestor->getId()] ?? [], $blockTypes, false);
+            [$state] = $this->nodeState($state, self::isBlock($ancestor), $rowsByNode[(int) $ancestor->getId()] ?? [], false);
         }
 
         return $this->walk(
@@ -373,7 +370,7 @@ final readonly class RealmNodeInheritance
      * Walks the tree down from a level. Per level and by chunks: one query for the realm nodes, one INSERT per realm,
      * one DELETE, one query for the children.
      *
-     * @param list<array{id: int, parentId: int|null, nodeTypeName: string}> $level
+     * @param list<array{id: int, parentId: int|null, block: bool}> $level
      * @param array<int, State>                                              $parentStates    indexed by parent id, 0 for none
      * @param array<int, true>                                               $leaving         ids of realm nodes leaving the realm
      * @param array<int, list<Row>>                                          $pendingRows     realm nodes not flushed yet, by node id
@@ -398,7 +395,6 @@ final readonly class RealmNodeInheritance
         array $realms = [],
         array $behaviours = [],
     ): array {
-        $blockTypes = $this->blockNodeTypeNames();
         $result = ['missing' => [], 'removed' => [], 'written' => 0, 'kept' => [], 'nodeIds' => []];
         if (null !== $realmId) {
             // Other realms are not walked: their realm nodes are left as they are.
@@ -438,7 +434,7 @@ final readonly class RealmNodeInheritance
                 $nodeId = $item['id'];
                 $parentState = $parentStates[$item['parentId'] ?? 0] ?? ['root' => [], 'block' => []];
                 $rows = $rowsByNode[$nodeId] ?? [];
-                [$state, $expected] = $this->nodeState($parentState, $item['nodeTypeName'], $rows, $blockTypes, $prune, $leaving);
+                [$state, $expected] = $this->nodeState($parentState, $item['block'], $rows, $prune, $leaving);
                 if ($descendAll || [] !== $state['root'] || [] !== $state['block']) {
                     $states[$nodeId] = $state;
                 }
@@ -489,7 +485,7 @@ final readonly class RealmNodeInheritance
             // Only nodes passing a realm down get their children read (all of them with $descendAll): a node already
             // holding its inherited realm nodes may still pass one down to children missing it.
             $parentStates = $states;
-            $level = $this->allStatusesNodeRepository->findTreeLevel(array_keys($states));
+            $level = $this->nodeRepository->findTreeLevel(array_keys($states));
         }
 
         return $result;
@@ -498,21 +494,19 @@ final readonly class RealmNodeInheritance
     /**
      * @param State               $parentState
      * @param list<Row>           $rows
-     * @param array<string, true> $blockTypes
      * @param array<int, true>    $leaving
      *
      * @return array{State, array<int, true>} the node state for its children, and the realms it inherits
      */
     private function nodeState(
         array $parentState,
-        string $nodeTypeName,
+        bool $isBlock,
         array $rows,
-        array $blockTypes,
         bool $prune,
         array $leaving = [],
     ): array {
         $expected = $parentState['root'];
-        if (isset($blockTypes[$nodeTypeName])) {
+        if ($isBlock) {
             $expected += $parentState['block'];
         }
         $root = $parentState['root'];
@@ -594,11 +588,11 @@ final readonly class RealmNodeInheritance
     }
 
     /**
-     * @return array{id: int, parentId: int|null, nodeTypeName: string}
+     * @return array{id: int, parentId: int|null, block: bool}
      */
     private static function levelItem(Node $node): array
     {
-        return ['id' => (int) $node->getId(), 'parentId' => null, 'nodeTypeName' => $node->getNodeTypeName()];
+        return ['id' => (int) $node->getId(), 'parentId' => null, 'block' => self::isBlock($node)];
     }
 
     /**
@@ -638,14 +632,11 @@ final readonly class RealmNodeInheritance
     }
 
     /**
-     * @return array<string, true>
+     * Blocks are the nodes of a non-reachable node-type.
      */
-    private function blockNodeTypeNames(): array
+    private static function isBlock(Node $node): bool
     {
-        return array_fill_keys(array_map(
-            fn (NodeType $nodeType) => $nodeType->getName(),
-            $this->nodeTypes->allReachable(false)
-        ), true);
+        return !$node->getNodeType()->isReachable();
     }
 
     /**
