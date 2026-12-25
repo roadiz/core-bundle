@@ -10,7 +10,6 @@ use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
-use Symfony\Component\Form\Extension\Core\Type\PasswordType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormEvent;
@@ -23,7 +22,6 @@ final class RealmType extends AbstractType
     {
     }
 
-    #[\Override]
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         // Serialization groups widen API normalization context: superadmin only.
@@ -52,10 +50,10 @@ final class RealmType extends AbstractType
                 'realm.behaviour_'.RealmInterface::BEHAVIOUR_DENY => RealmInterface::BEHAVIOUR_DENY,
                 'realm.behaviour_'.RealmInterface::BEHAVIOUR_HIDE_BLOCKS => RealmInterface::BEHAVIOUR_HIDE_BLOCKS,
             ],
-        ])->add('plainPassword', PasswordType::class, [
+        ])->add('plainPassword', TextType::class, [
             'label' => 'realm.plainPassword',
             'help' => 'realm.plainPassword.help',
-            'empty_data' => '',
+            'empty_data' => null,
             'required' => false,
         ])->add('serializationGroup', TextType::class, [
             'label' => 'realm.serializationGroup',
@@ -64,10 +62,9 @@ final class RealmType extends AbstractType
             'by_reference' => true,
             'required' => false,
             'disabled' => !$canEditSerializationGroup,
-        ])->add('role', RolesType::class, [
+        ])->add('roleEntity', RoleEntityType::class, [
             'label' => 'realm.role',
             'help' => 'realm.role.help',
-            'multiple' => false,
             'required' => false,
             'placeholder' => 'realm.role.placeholder',
         ])->add('users', UserCollectionType::class, [
@@ -94,7 +91,6 @@ final class RealmType extends AbstractType
         }, 1);
     }
 
-    #[\Override]
     public function configureOptions(OptionsResolver $resolver): void
     {
         $resolver->setDefault('data_class', Realm::class);

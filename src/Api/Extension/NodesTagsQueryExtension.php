@@ -24,7 +24,6 @@ final readonly class NodesTagsQueryExtension implements QueryItemExtensionInterf
     ) {
     }
 
-    #[\Override]
     public function applyToItem(
         QueryBuilder $queryBuilder,
         QueryNameGeneratorInterface $queryNameGenerator,
@@ -33,10 +32,9 @@ final readonly class NodesTagsQueryExtension implements QueryItemExtensionInterf
         ?Operation $operation = null,
         array $context = [],
     ): void {
-        $this->apply($queryBuilder, $queryNameGenerator, $resourceClass);
+        $this->apply($queryBuilder, $resourceClass);
     }
 
-    #[\Override]
     public function applyToCollection(
         QueryBuilder $queryBuilder,
         QueryNameGeneratorInterface $queryNameGenerator,
@@ -44,12 +42,11 @@ final readonly class NodesTagsQueryExtension implements QueryItemExtensionInterf
         ?Operation $operation = null,
         array $context = [],
     ): void {
-        $this->apply($queryBuilder, $queryNameGenerator, $resourceClass);
+        $this->apply($queryBuilder, $resourceClass);
     }
 
     private function apply(
         QueryBuilder $queryBuilder,
-        QueryNameGeneratorInterface $queryNameGenerator,
         string $resourceClass,
     ): void {
         if (
@@ -68,28 +65,24 @@ final readonly class NodesTagsQueryExtension implements QueryItemExtensionInterf
         if (null === $existingJoin || !$existingJoin->getAlias()) {
             return;
         }
-        // A filter on the node itself (`nodesTags.node`) does not join it.
-        $nodeAlias = QueryBuilderHelper::addJoinOnce(
+        $existingNodeJoin = QueryBuilderHelper::getExistingJoin(
             $queryBuilder,
-            $queryNameGenerator,
             $existingJoin->getAlias(),
             'node'
         );
-
-        // Always exclude shadow nodes
-        $queryBuilder
-            ->andWhere($queryBuilder->expr()->eq($nodeAlias.'.shadow', ':shadow'))
-            ->setParameter(':shadow', false);
+        if (null === $existingNodeJoin || !$existingNodeJoin->getAlias()) {
+            return;
+        }
 
         if ($this->previewResolver->isPreview()) {
             $queryBuilder
-                ->andWhere($queryBuilder->expr()->lte($nodeAlias.'.status', ':status'))
+                ->andWhere($queryBuilder->expr()->lte($existingNodeJoin->getAlias().'.status', ':status'))
                 ->setParameter(':status', NodeStatus::PUBLISHED);
-            $this->previewChrootResolver?->restrictQueryBuilder($queryBuilder, $nodeAlias);
+            $this->previewChrootResolver?->restrictQueryBuilder($queryBuilder, $existingNodeJoin->getAlias());
 
             return;
         }
 
-        $queryBuilder->andWhere(PublicationWindow::published($queryBuilder, $nodeAlias));
+        $queryBuilder->andWhere(PublicationWindow::published($queryBuilder, $existingNodeJoin->getAlias()));
     }
 }

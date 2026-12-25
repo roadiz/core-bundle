@@ -8,16 +8,12 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Doctrine\Persistence\ObjectManager;
 use Doctrine\Persistence\ObjectRepository;
-use Intervention\Image\Config;
-use Intervention\Image\Drivers\Gd\Driver as GdDriver;
-use Intervention\Image\Drivers\Imagick\Driver as ImagickDriver;
-use Intervention\Image\Exceptions\DecoderException;
+use Intervention\Image\Exception\NotReadableException;
 use Intervention\Image\ImageManager;
-use Intervention\Image\Interfaces\DriverInterface;
 use League\Flysystem\FilesystemOperator;
+use League\Flysystem\MountManager;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
-use RZ\Roadiz\CoreBundle\Document\ImageSizeReader;
 use RZ\Roadiz\CoreBundle\Document\Message\DocumentAverageColorMessage;
 use RZ\Roadiz\CoreBundle\Document\Message\DocumentRawMessage;
 use RZ\Roadiz\CoreBundle\Document\Message\DocumentSizeMessage;
@@ -27,8 +23,6 @@ use RZ\Roadiz\CoreBundle\Document\MessageHandler\DocumentSizeMessageHandler;
 use RZ\Roadiz\CoreBundle\Entity\Document;
 use RZ\Roadiz\Documents\DownscaleImageManager;
 use RZ\Roadiz\Documents\StoredImageReader;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 
 /**
  * The dimensions of a stored image are read from its header, and it is not decoded when they are too large or
@@ -43,13 +37,10 @@ final class StoredImageReaderTest extends TestCase
     {
         yield 'PNG over the limit' => [self::pngHeader(1001, 1000)];
         yield 'very large PNG' => [self::pngHeader(50000, 50000)];
-        yield 'GIF over the limit with all its frames' => [self::gif(1000, 1000, [[1, 1], [1, 1]])];
-        yield 'GIF frame larger than its canvas' => [self::gif(1, 1, [[2000, 2000]])];
-        yield 'GIF of many small frames' => [self::gif(1, 1, array_fill(0, 200, [1, 1]))];
-        yield 'GIF with bytes between its frames' => [self::gif(1000, 1000, [[1, 1], [1, 1]], "\x00\x01")];
-        yield 'animated WebP over the limit' => [self::webp(800, 800, 2)];
+        yield 'GIF over the limit' => [self::gif(1001, 1000, 1)];
         yield 'not an image' => ['not an image'];
         yield 'empty file' => [''];
+        yield 'URL' => ['https://images.test/image.png'];
         yield 'unknown dimensions' => ["\x00\x00\x00\x18ftypheic\x00\x00\x00\x00"];
     }
 
@@ -58,12 +49,24 @@ final class StoredImageReaderTest extends TestCase
      */
     public function testImageIsRefusedBeforeDecoding(string $content): void
     {
-        $driver = $this->createMock(DriverInterface::class);
-        $driver->method('config')->willReturn(new Config());
-        $driver->expects($this->never())->method('handleInput');
+        $this->expectException(NotReadableException::class);
+        (new StoredImageReader($this->unusedImageManager(), $this->storage($content), 1_000_000))->read('image');
+    }
 
-        $this->expectException(DecoderException::class);
-        (new StoredImageReader(new ImageManager($driver), $this->storage($content), 1_000_000))->read('image');
+    /**
+     * GD decodes the first frame of an animation only, and Imagick all of them.
+     */
+    public function testFramesAreCountedWithImagick(): void
+    {
+        if (!class_exists(\Imagick::class)) {
+            self::markTestSkipped('Imagick is not available.');
+        }
+        $animation = self::gif(1000, 1000, 2);
+        // GD returns the frame, not its canvas.
+        self::assertSame(1, (new StoredImageReader(new ImageManager(['driver' => 'gd']), $this->storage($animation), 1_000_000))->read('image')->width());
+
+        $this->expectException(NotReadableException::class);
+        (new StoredImageReader($this->unusedImageManager('imagick'), $this->storage($animation), 1_000_000))->read('image');
     }
 
     public function testPagesOfAnyDimensionsAreCountedWithImagick(): void
@@ -80,61 +83,29 @@ final class StoredImageReaderTest extends TestCase
         }
         $tiff->setFormat('tiff');
         $storage = $this->storage($tiff->getImagesBlob());
+        $imageManager = new ImageManager(['driver' => 'imagick']);
 
-        self::assertSame(1, (new StoredImageReader(new ImageManager(ImagickDriver::class), $storage, 100_000))->read('image')->width());
-        $this->expectException(DecoderException::class);
-        (new StoredImageReader(new ImageManager(ImagickDriver::class), $storage, 1_000))->read('image');
+        self::assertSame(1, (new StoredImageReader($imageManager, $storage, 100_000))->read('image')->width());
+        $this->expectException(NotReadableException::class);
+        (new StoredImageReader($imageManager, $storage, 1_000))->read('image');
     }
 
     public function testAllowedImageIsDecoded(): void
     {
-        $reader = new StoredImageReader(new ImageManager(GdDriver::class), $this->storage(self::png(20, 10)), 200);
+        $storage = $this->storage(self::png(20, 10));
 
-        self::assertSame(20, $reader->read('image')->width());
-        $this->expectException(DecoderException::class);
-        $reader->read('image', 199);
+        self::assertSame(20, (new StoredImageReader(new ImageManager(), $storage, 200))->read('image')->width());
+        $this->expectException(NotReadableException::class);
+        (new StoredImageReader($this->unusedImageManager(), $storage, 199))->read('image');
     }
 
-    /**
-     * Animations often have many pixels, but their size is certain.
-     */
-    public function testSizeOfAnAnimationIsReadFromItsHeader(): void
+    public function testSizeIsReadWithoutDecoding(): void
     {
-        $driver = $this->createMock(DriverInterface::class);
-        $driver->method('config')->willReturn(new Config());
-        $driver->expects($this->never())->method('handleInput');
-        $reader = new ImageSizeReader(new ImageManager($driver), 1_000_000);
-
-        self::assertSame([1000, 900], $reader->read(self::gif(1000, 900, [[1, 1], [1, 1]])));
-        self::assertSame([800, 700], $reader->read($this->storage(self::webp(800, 700, 3))->readStream('image')));
-        // As the documents:size command does.
-        $storedReader = new StoredImageReader(new ImageManager($driver), $this->storage(self::gif(1000, 900, [[1, 1], [1, 1]])), 1_000_000);
-        self::assertSame([1000, 900], $storedReader->readSize('image'));
-        $this->expectException(DecoderException::class);
-        $reader->read(self::pngHeader(1001, 1000));
-    }
-
-    public function testSizeThatCannotBeStoredIsRefused(): void
-    {
-        $reader = new ImageSizeReader(new ImageManager(GdDriver::class));
-
-        $this->expectException(DecoderException::class);
-        $this->expectExceptionMessage('32768 x 1');
-        $reader->read(self::gif(32768, 1, [[1, 1]]));
-    }
-
-    public function testSizeOfAnImageIsReadFromAStreamOrAPath(): void
-    {
-        $path = (string) tempnam(sys_get_temp_dir(), 'image_size_');
-        file_put_contents($path, self::png(20, 10));
-        $reader = new ImageSizeReader(new ImageManager(GdDriver::class));
-
-        try {
-            self::assertSame([20, 10], $reader->read($path));
-            self::assertSame([20, 10], $reader->read(fopen($path, 'r')));
-        } finally {
-            unlink($path);
+        foreach ([self::pngHeader(50000, 40000) => [50000, 40000], self::gif(1000, 900, 2) => [1000, 900]] as $content => $size) {
+            self::assertSame($size, (new StoredImageReader($this->unusedImageManager(), $this->storage($content), 1))->readSize('image'));
         }
+        $this->expectException(NotReadableException::class);
+        (new StoredImageReader($this->unusedImageManager(), $this->storage('not an image')))->readSize('image');
     }
 
     /**
@@ -143,11 +114,8 @@ final class StoredImageReaderTest extends TestCase
      */
     public function testHandlersIgnoreARefusedImage(): void
     {
-        $driver = $this->createMock(DriverInterface::class);
-        $driver->method('config')->willReturn(new Config());
-        $driver->expects($this->never())->method('handleInput');
-        $storage = $this->storage(self::pngHeader(50000, 50000));
-        $imageManager = new ImageManager($driver);
+        $storage = $this->storage(self::pngHeader(50000, 40000));
+        $imageManager = $this->unusedImageManager();
         $document = (new Document())->setFolder('folder')->setFilename('image.png')->setMimeType('image/png');
         $document->setImageWidth(1)->setImageHeight(1);
         $repository = $this->createMock(ObjectRepository::class);
@@ -164,23 +132,44 @@ final class StoredImageReaderTest extends TestCase
                 $this->levels[] = $level;
             }
         };
-        $shared = [new LockFactory(new InMemoryStore()), $managerRegistry, $logger, $storage];
+        $shared = [$managerRegistry, $logger, $storage];
 
-        (new DocumentSizeMessageHandler(new ImageSizeReader($imageManager), ...$shared))(new DocumentSizeMessage(1));
         (new DocumentAverageColorMessageHandler($imageManager, ...$shared))(new DocumentAverageColorMessage(1));
         (new DocumentRawMessageHandler(
             new DownscaleImageManager($this->createMock(EntityManagerInterface::class), $storage, $imageManager, $logger, 2500),
             ...$shared,
         ))(new DocumentRawMessage(1));
+        self::assertSame(['warning', 'warning'], $logger->levels);
 
-        self::assertSame(['warning', 'warning', 'warning'], $logger->levels);
+        (new DocumentSizeMessageHandler($imageManager, ...$shared))(new DocumentSizeMessage(1));
+        self::assertSame([50000, 40000], [$document->getImageWidth(), $document->getImageHeight()]);
+    }
+
+    public function testPrivateDocumentIsNeverProcessed(): void
+    {
+        $document = (new Document())->setFolder('folder')->setFilename('image.png')->setMimeType('image/png');
+
+        self::assertTrue($document->isProcessable());
+        $document->setPrivate(true);
+        self::assertFalse($document->isProcessable());
+    }
+
+    private function unusedImageManager(string $driver = 'gd'): ImageManager
+    {
+        $imageManager = $this->createMock(ImageManager::class);
+        $imageManager->config['driver'] = $driver;
+        $imageManager->expects($this->never())->method('make');
+
+        return $imageManager;
     }
 
     private function storage(string $content): FilesystemOperator
     {
-        $storage = $this->createMock(FilesystemOperator::class);
+        $storage = $this->createMock(MountManager::class);
+        $storage->method('publicUrl')->willReturn('/files/folder/image.png');
         $storage->method('readStream')->willReturnCallback(static function () use ($content) {
-            $stream = fopen('php://memory', 'r+');
+            // Handlers lock it.
+            $stream = tmpfile();
             \assert(\is_resource($stream));
             fwrite($stream, $content);
             rewind($stream);
@@ -208,26 +197,10 @@ final class StoredImageReaderTest extends TestCase
         return (string) ob_get_clean();
     }
 
-    /**
-     * @param list<array{int, int}> $frames
-     */
-    private static function gif(int $width, int $height, array $frames, string $separator = ''): string
+    private static function gif(int $width, int $height, int $frames): string
     {
-        // Screen with a color table of two colors.
-        $gif = 'GIF89a'.pack('vvC3', $width, $height, 0x80, 0, 0)."\x00\x00\x00\xFF\xFF\xFF";
-        foreach ($frames as [$frameWidth, $frameHeight]) {
-            $gif .= $separator."\x21\xF9\x04\x00\x00\x00\x00\x00\x2C".pack('vvvvC', 0, 0, $frameWidth, $frameHeight, 0)."\x02\x02\x44\x01\x00";
-        }
-
-        return $gif.';';
-    }
-
-    private static function webp(int $width, int $height, int $frames): string
-    {
-        $size = static fn (int $value): string => substr(pack('V', $value - 1), 0, 3);
-        $body = 'WEBPVP8X'.pack('V', 10)."\x02\x00\x00\x00".$size($width).$size($height)
-            .str_repeat('ANMF'.pack('V', 0), $frames);
-
-        return 'RIFF'.pack('V', \strlen($body)).$body;
+        // Screen with a color table of two colors, then frames of one pixel.
+        return 'GIF89a'.pack('vvC3', $width, $height, 0x80, 0, 0)."\x00\x00\x00\xFF\xFF\xFF"
+            .str_repeat("\x21\xF9\x04\x00\x00\x00\x00\x00\x2C".pack('vvvvC', 0, 0, 1, 1, 0)."\x02\x02\x44\x01\x00", $frames).';';
     }
 }

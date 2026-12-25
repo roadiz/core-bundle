@@ -37,13 +37,10 @@ final class CustomFormHandler extends AbstractHandler
         $criteria->orderBy(['position' => 'ASC']);
         $fields = $this->customForm->getFields()->matching($criteria);
         $i = 1;
-        $lastPosition = 0.0;
         foreach ($fields as $field) {
             if ($setPositions) {
                 $field->setPosition($i);
             }
-            // Positions may have gaps when they are not reset (e.g. after a field deletion).
-            $lastPosition = max($lastPosition, $field->getPosition());
             ++$i;
         }
 
@@ -51,6 +48,6 @@ final class CustomFormHandler extends AbstractHandler
             $this->objectManager->flush();
         }
 
-        return $lastPosition + 1;
+        return $i;
     }
 }

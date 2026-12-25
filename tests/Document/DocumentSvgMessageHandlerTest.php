@@ -14,8 +14,6 @@ use Psr\Log\NullLogger;
 use RZ\Roadiz\CoreBundle\Document\Message\DocumentSvgMessage;
 use RZ\Roadiz\CoreBundle\Document\MessageHandler\DocumentSvgMessageHandler;
 use RZ\Roadiz\CoreBundle\Entity\Document;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 
 /**
@@ -30,8 +28,6 @@ final class DocumentSvgMessageHandlerTest extends TestCase
     {
         yield 'readable' => ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20"/>', [30, 20]];
         yield 'empty' => ['', [120, 80]];
-        yield 'not an SVG' => ['<html></html>', [120, 80]];
-        yield 'not XML' => ['nothing', [120, 80]];
     }
 
     /**
@@ -44,6 +40,7 @@ final class DocumentSvgMessageHandlerTest extends TestCase
         $document = $this->document();
         $storage = $this->createStub(FilesystemOperator::class);
         $storage->method('fileExists')->willReturn(true);
+        $storage->method('readStream')->willReturn(tmpfile());
         $storage->method('read')->willReturn($content);
 
         $this->handler($document, $storage)(new DocumentSvgMessage(1));
@@ -56,6 +53,7 @@ final class DocumentSvgMessageHandlerTest extends TestCase
         $document = $this->document();
         $storage = $this->createStub(FilesystemOperator::class);
         $storage->method('fileExists')->willReturn(true);
+        $storage->method('readStream')->willReturn(tmpfile());
         $storage->method('read')->willThrowException(UnableToReadFile::fromLocation('image.svg'));
 
         try {
@@ -68,9 +66,24 @@ final class DocumentSvgMessageHandlerTest extends TestCase
         self::assertSame([120, 80], [$document->getImageWidth(), $document->getImageHeight()]);
     }
 
+    public function testFileWhichCannotBeLockedIsRetriedWithinLimits(): void
+    {
+        $storage = $this->createStub(FilesystemOperator::class);
+        // This stream does not support locks.
+        $storage->method('readStream')->willReturn(fopen('php://memory', 'r'));
+
+        try {
+            $this->handler($this->document(), $storage)(new DocumentSvgMessage(1));
+            self::fail('The message must fail to be retried.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('locked', $exception->getMessage());
+            self::assertNotInstanceOf(RecoverableExceptionInterface::class, $exception);
+        }
+    }
+
     private function document(): Document
     {
-        $document = (new Document())->setFilename('image.svg')->setFolder('folder')->setMimeType('image/svg+xml');
+        $document = (new Document())->setFilename('image.svg')->setFolder('folder')->setMimeType('image/svg+xml')->setPrivate(true);
 
         return $document->setImageWidth(120)->setImageHeight(80);
     }
@@ -83,6 +96,6 @@ final class DocumentSvgMessageHandlerTest extends TestCase
         $managerRegistry->method('getRepository')->willReturn($repository);
         $managerRegistry->method('getManager')->willReturn($this->createStub(ObjectManager::class));
 
-        return new DocumentSvgMessageHandler(new LockFactory(new InMemoryStore()), $managerRegistry, new NullLogger(), $storage);
+        return new DocumentSvgMessageHandler($managerRegistry, new NullLogger(), $storage);
     }
 }

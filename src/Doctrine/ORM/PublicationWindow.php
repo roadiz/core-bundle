@@ -10,8 +10,8 @@ use RZ\Roadiz\CoreBundle\Entity\NodesSources;
 use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
 
 /**
- * DQL condition keeping published nodes only, as NodesSources::isPublished(): the node status, and at least one
- * node-source whose publication date is reached, whatever its translation.
+ * DQL condition keeping published nodes only: the node status, and at least one node-source whose publication date is
+ * reached or missing, whatever its translation.
  *
  * @internal
  */
@@ -30,7 +30,10 @@ final class PublicationWindow
             ->from(NodesSources::class, $alias)
             // By id: FilterEagerLoadingExtension renames aliases followed by a dot only.
             ->andWhere($qb->expr()->eq(sprintf('IDENTITY(%s.node)', $alias), $nodeAlias.'.id'))
-            ->andWhere($qb->expr()->lte($alias.'.publishedAt', ':publication_window_now'));
+            ->andWhere($qb->expr()->orX(
+                $qb->expr()->isNull($alias.'.publishedAt'),
+                $qb->expr()->lte($alias.'.publishedAt', ':publication_window_now'),
+            ));
 
         return $qb->expr()->andX(
             $qb->expr()->eq($nodeAlias.'.status', ':publication_window_status'),

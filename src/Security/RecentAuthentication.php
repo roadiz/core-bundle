@@ -21,9 +21,9 @@ use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
 #[AsEventListener]
 final readonly class RecentAuthentication
 {
-    public const string SESSION_KEY = '_roadiz.authenticated_at';
+    public const SESSION_KEY = '_roadiz.authenticated_at';
     /** Maximum age, in seconds, of a login accepted instead of typing the password again. */
-    public const int SUDO_MAX_AGE = 300;
+    public const SUDO_MAX_AGE = 300;
 
     public function __construct(
         private Security $security,
