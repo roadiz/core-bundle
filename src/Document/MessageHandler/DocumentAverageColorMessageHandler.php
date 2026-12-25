@@ -11,31 +11,34 @@ use League\Flysystem\FilesystemOperator;
 use Psr\Log\LoggerInterface;
 use RZ\Roadiz\CoreBundle\Document\Message\AbstractDocumentMessage;
 use RZ\Roadiz\Documents\AverageColorResolver;
+use RZ\Roadiz\Documents\ImageHeader;
 use RZ\Roadiz\Documents\Models\AdvancedDocumentInterface;
 use RZ\Roadiz\Documents\Models\DocumentInterface;
-use RZ\Roadiz\Documents\StoredImageReader;
 
 final class DocumentAverageColorMessageHandler extends AbstractLockingDocumentMessageHandler
 {
-    private readonly StoredImageReader $imageReader;
-
     public function __construct(
-        ImageManager $imageManager,
         ManagerRegistry $managerRegistry,
         LoggerInterface $messengerLogger,
         FilesystemOperator $documentsStorage,
-        ?StoredImageReader $imageReader = null,
+        private readonly ImageManager $imageManager
     ) {
         parent::__construct($managerRegistry, $messengerLogger, $documentsStorage);
-        $this->imageReader = $imageReader ?? new StoredImageReader($imageManager, $documentsStorage);
     }
 
+    /**
+     * @param  DocumentInterface $document
+     * @return bool
+     */
     protected function supports(DocumentInterface $document): bool
     {
         return $document->isLocal() && $document->isProcessable();
     }
 
     /**
+     * @param AbstractDocumentMessage $message
+     * @param DocumentInterface $document
+     * @return void
      * @throws \League\Flysystem\FilesystemException
      */
     protected function processMessage(AbstractDocumentMessage $message, DocumentInterface $document): void
@@ -44,14 +47,17 @@ final class DocumentAverageColorMessageHandler extends AbstractLockingDocumentMe
             return;
         }
         try {
-            $mediumColor = (new AverageColorResolver())->getAverageColor($this->imageReader->read($document->getMountPath()));
+            $documentStream = ImageHeader::assertDecodable(
+                $this->documentsStorage->readStream($document->getMountPath())
+            );
+            $mediumColor = (new AverageColorResolver())->getAverageColor($this->imageManager->make($documentStream));
             $document->setImageAverageColor($mediumColor);
         } catch (NotReadableException $exception) {
             $this->messengerLogger->warning(
                 'Document file is not a readable image.',
                 [
                     'path' => $document->getMountPath(),
-                    'message' => $exception->getMessage(),
+                    'message' => $exception->getMessage()
                 ]
             );
         }

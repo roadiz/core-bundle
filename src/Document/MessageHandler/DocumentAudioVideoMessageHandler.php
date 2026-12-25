@@ -25,7 +25,6 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
  *
  * Detect Audio and Video files metadata using https://github.com/JamesHeinrich/getID3 lib
  * And extract video thumbnail using local ffmpeg.
- *
  * @see https://github.com/JamesHeinrich/getID3
  */
 final class DocumentAudioVideoMessageHandler extends AbstractLockingDocumentMessageHandler
@@ -41,14 +40,18 @@ final class DocumentAudioVideoMessageHandler extends AbstractLockingDocumentMess
         parent::__construct($managerRegistry, $messengerLogger, $documentsStorage);
     }
 
+    /**
+     * @param  DocumentInterface $document
+     * @return bool
+     */
     protected function supports(DocumentInterface $document): bool
     {
         /*
          * If none of AV tool are available, do not stream media for nothing.
          */
-        return $document->isLocal()
-            && ($document->isVideo() || $document->isAudio())
-            && (\class_exists('getID3') || is_string($this->ffmpegPath));
+        return $document->isLocal() &&
+            ($document->isVideo() || $document->isAudio()) &&
+            (\class_exists('getID3') || is_string($this->ffmpegPath));
     }
 
     protected function processMessage(AbstractDocumentMessage $message, DocumentInterface $document): void
@@ -72,12 +75,13 @@ final class DocumentAudioVideoMessageHandler extends AbstractLockingDocumentMess
         \stream_copy_to_stream($this->documentsStorage->readStream($document->getMountPath()), $videoPathResource);
         \fclose($videoPathResource);
 
-        try {
-            $this->extractMediaMetadata($document, $videoPath);
-            $this->extractMediaThumbnail($document, $videoPath);
-        } finally {
-            \unlink($videoPath);
-        }
+        $this->extractMediaMetadata($document, $videoPath);
+        $this->extractMediaThumbnail($document, $videoPath);
+
+        /*
+         * Then delete local AV file
+         */
+        \unlink($videoPath);
     }
 
     protected function extractMediaMetadata(DocumentInterface $document, string $localMediaPath): void
@@ -132,12 +136,13 @@ final class DocumentAudioVideoMessageHandler extends AbstractLockingDocumentMess
                 $this->eventDispatcher->dispatch(new DocumentCreatedEvent($thumbnailDocument));
             }
         } catch (ProcessFailedException $exception) {
-            throw new UnrecoverableMessageHandlingException(sprintf('Cannot extract thumbnail from %s video file : %s', $localMediaPath, $exception->getMessage()));
-        } finally {
-            // Already moved once the thumbnail document is created.
-            if (\is_file($thumbnailPath)) {
-                \unlink($thumbnailPath);
-            }
+            throw new UnrecoverableMessageHandlingException(
+                sprintf(
+                    'Cannot extract thumbnail from %s video file : %s',
+                    $localMediaPath,
+                    $exception->getMessage()
+                ),
+            );
         }
     }
 }

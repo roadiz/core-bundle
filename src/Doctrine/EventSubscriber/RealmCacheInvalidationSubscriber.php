@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace RZ\Roadiz\CoreBundle\Doctrine\EventSubscriber;
 
 use ApiPlatform\HttpCache\PurgerInterface;
-use ApiPlatform\Metadata\IriConverterInterface;
+use ApiPlatform\Api\IriConverterInterface;
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
 use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\ORM\Event\PostFlushEventArgs;
@@ -243,7 +243,6 @@ final class RealmCacheInvalidationSubscriber implements ResetInterface
         }
     }
 
-    #[\Override]
     public function reset(): void
     {
         $this->realmsChanged = false;
