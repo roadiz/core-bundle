@@ -5,20 +5,17 @@ declare(strict_types=1);
 namespace RZ\Roadiz\CoreBundle\Document\MessageHandler;
 
 use Doctrine\Persistence\ManagerRegistry;
-use League\Flysystem\FilesystemException;
 use League\Flysystem\FilesystemOperator;
 use Psr\Log\LoggerInterface;
 use RZ\Roadiz\CoreBundle\Document\Message\AbstractDocumentMessage;
 use RZ\Roadiz\Documents\Models\DocumentInterface;
-use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
-use Symfony\Component\Messenger\Handler\MessageHandlerInterface;
 
-abstract class AbstractDocumentMessageHandler implements MessageHandlerInterface
+abstract class AbstractDocumentMessageHandler
 {
     public function __construct(
         protected readonly ManagerRegistry $managerRegistry,
         protected readonly LoggerInterface $messengerLogger,
-        protected readonly FilesystemOperator $documentsStorage
+        protected readonly FilesystemOperator $documentsStorage,
     ) {
     }
 
@@ -33,12 +30,9 @@ abstract class AbstractDocumentMessageHandler implements MessageHandlerInterface
             ->find($message->getDocumentId());
 
         if ($document instanceof DocumentInterface && $this->supports($document)) {
-            try {
-                $this->processMessage($message, $document);
-                $this->managerRegistry->getManager()->flush();
-            } catch (FilesystemException $exception) {
-                throw new RecoverableMessageHandlingException($exception->getMessage());
-            }
+            // A filesystem error follows the transport retry strategy.
+            $this->processMessage($message, $document);
+            $this->managerRegistry->getManager()->flush();
         }
     }
 }

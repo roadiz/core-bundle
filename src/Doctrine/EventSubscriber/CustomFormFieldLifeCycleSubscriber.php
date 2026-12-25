@@ -4,31 +4,21 @@ declare(strict_types=1);
 
 namespace RZ\Roadiz\CoreBundle\Doctrine\EventSubscriber;
 
-use Doctrine\Common\EventSubscriber;
+use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
+use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\Persistence\Event\LifecycleEventArgs;
-use Doctrine\ORM\Events;
+use RZ\Roadiz\CoreBundle\Entity\CustomForm;
 use RZ\Roadiz\CoreBundle\Entity\CustomFormField;
 use RZ\Roadiz\CoreBundle\EntityHandler\CustomFormFieldHandler;
 
-final class CustomFormFieldLifeCycleSubscriber implements EventSubscriber
+#[AsDoctrineListener('prePersist')]
+#[AsDoctrineListener('onFlush')]
+final readonly class CustomFormFieldLifeCycleSubscriber
 {
-    public function __construct(private readonly CustomFormFieldHandler $customFormFieldHandler)
+    public function __construct(private CustomFormFieldHandler $customFormFieldHandler)
     {
     }
 
-    /**
-     * {@inheritdoc}
-     */
-    public function getSubscribedEvents(): array
-    {
-        return [
-            Events::prePersist,
-        ];
-    }
-
-    /**
-     * @param LifecycleEventArgs $event
-     */
     public function prePersist(LifecycleEventArgs $event): void
     {
         $field = $event->getObject();
@@ -36,22 +26,41 @@ final class CustomFormFieldLifeCycleSubscriber implements EventSubscriber
             /*
              * Automatically set position only if not manually set before.
              */
-            if ($field->getPosition() === 0.0) {
+            if (0.0 === $field->getPosition()) {
                 /*
-                 * Get the last index after last node in parent
+                 * Put the new field after the last one of its custom form. Its own position (0) never wins.
                  */
                 $this->customFormFieldHandler->setCustomFormField($field);
-                $lastPosition = $this->customFormFieldHandler->cleanPositions(false);
-                if ($lastPosition > 1) {
-                    /*
-                     * Need to decrement position because current field is already
-                     * in custom-form field collection count.
-                     */
-                    $field->setPosition($lastPosition - 1);
-                } else {
-                    $field->setPosition($lastPosition);
-                }
+                $field->setPosition($this->customFormFieldHandler->cleanPositions(false));
             }
+        }
+    }
+
+    /**
+     * A deleted field must leave the webhook mapping: its key would otherwise bind to a future field of the same name.
+     * Done on flush, not on preRemove: fields removed as orphans (CustomForm::removeField()) are removed after the
+     * change sets are computed.
+     */
+    public function onFlush(OnFlushEventArgs $args): void
+    {
+        $em = $args->getObjectManager();
+        $uow = $em->getUnitOfWork();
+        foreach ($uow->getScheduledEntityDeletions() as $field) {
+            if (!$field instanceof CustomFormField) {
+                continue;
+            }
+            $customForm = $field->getCustomForm();
+            $mapping = $customForm->getWebhookFieldMapping();
+            if (
+                null === $mapping
+                || !\array_key_exists($field->getName(), $mapping)
+                || $uow->isScheduledForDelete($customForm)
+            ) {
+                continue;
+            }
+            unset($mapping[$field->getName()]);
+            $customForm->setWebhookFieldMapping($mapping);
+            $uow->recomputeSingleEntityChangeSet($em->getClassMetadata(CustomForm::class), $customForm);
         }
     }
 }

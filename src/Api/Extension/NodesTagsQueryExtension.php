@@ -10,46 +10,50 @@ use ApiPlatform\Doctrine\Orm\Util\QueryBuilderHelper;
 use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
 use ApiPlatform\Metadata\Operation;
 use Doctrine\ORM\QueryBuilder;
-use RZ\Roadiz\CoreBundle\Entity\Node;
+use RZ\Roadiz\CoreBundle\Doctrine\ORM\PublicationWindow;
 use RZ\Roadiz\CoreBundle\Entity\Tag;
+use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
 use RZ\Roadiz\CoreBundle\Preview\PreviewChrootResolver;
 use RZ\Roadiz\CoreBundle\Preview\PreviewResolverInterface;
 
-final class NodesTagsQueryExtension implements QueryItemExtensionInterface, QueryCollectionExtensionInterface
+final readonly class NodesTagsQueryExtension implements QueryItemExtensionInterface, QueryCollectionExtensionInterface
 {
     public function __construct(
-        private readonly PreviewResolverInterface $previewResolver,
-        private readonly ?PreviewChrootResolver $previewChrootResolver = null
+        private PreviewResolverInterface $previewResolver,
+        private ?PreviewChrootResolver $previewChrootResolver = null,
     ) {
     }
 
+    #[\Override]
     public function applyToItem(
         QueryBuilder $queryBuilder,
         QueryNameGeneratorInterface $queryNameGenerator,
         string $resourceClass,
         array $identifiers,
         ?Operation $operation = null,
-        array $context = []
+        array $context = [],
     ): void {
-        $this->apply($queryBuilder, $resourceClass);
+        $this->apply($queryBuilder, $queryNameGenerator, $resourceClass);
     }
 
+    #[\Override]
     public function applyToCollection(
         QueryBuilder $queryBuilder,
         QueryNameGeneratorInterface $queryNameGenerator,
         string $resourceClass,
         ?Operation $operation = null,
-        array $context = []
+        array $context = [],
     ): void {
-        $this->apply($queryBuilder, $resourceClass);
+        $this->apply($queryBuilder, $queryNameGenerator, $resourceClass);
     }
 
     private function apply(
         QueryBuilder $queryBuilder,
-        string $resourceClass
+        QueryNameGeneratorInterface $queryNameGenerator,
+        string $resourceClass,
     ): void {
         if (
-            $resourceClass !== Tag::class
+            Tag::class !== $resourceClass
         ) {
             return;
         }
@@ -64,26 +68,28 @@ final class NodesTagsQueryExtension implements QueryItemExtensionInterface, Quer
         if (null === $existingJoin || !$existingJoin->getAlias()) {
             return;
         }
-        $existingNodeJoin = QueryBuilderHelper::getExistingJoin(
+        // A filter on the node itself (`nodesTags.node`) does not join it.
+        $nodeAlias = QueryBuilderHelper::addJoinOnce(
             $queryBuilder,
+            $queryNameGenerator,
             $existingJoin->getAlias(),
             'node'
         );
-        if (null === $existingNodeJoin || !$existingNodeJoin->getAlias()) {
-            return;
-        }
+
+        // Always exclude shadow nodes
+        $queryBuilder
+            ->andWhere($queryBuilder->expr()->eq($nodeAlias.'.shadow', ':shadow'))
+            ->setParameter(':shadow', false);
 
         if ($this->previewResolver->isPreview()) {
             $queryBuilder
-                ->andWhere($queryBuilder->expr()->lte($existingNodeJoin->getAlias() . '.status', ':status'))
-                ->setParameter(':status', Node::PUBLISHED);
-            $this->previewChrootResolver?->restrictQueryBuilder($queryBuilder, $existingNodeJoin->getAlias());
+                ->andWhere($queryBuilder->expr()->lte($nodeAlias.'.status', ':status'))
+                ->setParameter(':status', NodeStatus::PUBLISHED);
+            $this->previewChrootResolver?->restrictQueryBuilder($queryBuilder, $nodeAlias);
+
             return;
         }
 
-        $queryBuilder
-            ->andWhere($queryBuilder->expr()->eq($existingNodeJoin->getAlias() . '.status', ':status'))
-            ->setParameter(':status', Node::PUBLISHED);
-        return;
+        $queryBuilder->andWhere(PublicationWindow::published($queryBuilder, $nodeAlias));
     }
 }

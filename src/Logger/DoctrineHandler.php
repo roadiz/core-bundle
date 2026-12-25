@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace RZ\Roadiz\CoreBundle\Logger;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use Doctrine\Persistence\ObjectManager;
 use Monolog\Handler\AbstractProcessingHandler;
 use Monolog\Logger;
+use Monolog\LogRecord;
 use RZ\Roadiz\Core\AbstractEntities\PersistableInterface;
 use RZ\Roadiz\CoreBundle\Entity\Node;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
@@ -30,7 +33,7 @@ final class DoctrineHandler extends AbstractProcessingHandler
         private readonly RequestStack $requestStack,
         private readonly DocumentUrlGeneratorInterface $documentUrlGenerator,
         $level = Logger::INFO,
-        $bubble = true
+        $bubble = true,
     ) {
         parent::__construct($level, $bubble);
     }
@@ -40,11 +43,12 @@ final class DoctrineHandler extends AbstractProcessingHandler
         if (null === $thumbnail || $thumbnail->isPrivate()) {
             return null;
         }
+
         return $this->documentUrlGenerator
             ->setDocument($thumbnail)
             ->setOptions([
-                "fit" => "150x150",
-                "quality" => 70,
+                'fit' => '150x150',
+                'quality' => 70,
             ])
             ->getUrl();
     }
@@ -110,81 +114,94 @@ final class DoctrineHandler extends AbstractProcessingHandler
     }
 
     /**
-     * @param array  $record
+     * A failed log insertion closes the entity manager dedicated to the logs: it is reopened, or no log would be
+     * written until the end of the request or command. Shared with the application, it is left closed.
      */
-    public function write(array $record): void
+    private function getOpenManager(): ?ObjectManager
+    {
+        $manager = $this->managerRegistry->getManagerForClass(Log::class);
+        if (!$manager instanceof EntityManagerInterface || $manager->isOpen()) {
+            return $manager;
+        }
+        $name = array_search($manager, $this->managerRegistry->getManagers(), true);
+
+        return false === $name || $manager === $this->managerRegistry->getManager()
+            ? null
+            : $this->managerRegistry->resetManager($name);
+    }
+
+    #[\Override]
+    protected function write(LogRecord $record): void
     {
         try {
-            $manager = $this->managerRegistry->getManagerForClass(Log::class);
-            if (null === $manager || !$manager->isOpen()) {
+            $manager = $this->getOpenManager();
+            if (null === $manager) {
                 return;
             }
 
             $log = new Log(
-                $record['level'],
-                $record['message']
+                $record->level->value,
+                $record->message
             );
 
-            $log->setChannel((string) $record['channel']);
-            $data = $record['extra'];
-            $context = $record['context'];
+            $log->setChannel((string) $record->channel);
+            $data = $record->extra;
+            $context = $record->context;
 
-            if (\is_array($context)) {
-                foreach ($context as $key => $value) {
-                    if ($value instanceof Node) {
-                        $this->populateForNode($value, $log, $data);
-                    } elseif ($value instanceof NodesSources) {
-                        $this->populateForNodesSources($value, $log, $data);
-                    } elseif ($key === 'entity' && $value instanceof PersistableInterface) {
-                        $log->setEntityClass(get_class($value));
-                        $log->setEntityId($value->getId());
+            foreach ($context as $key => $value) {
+                if ($value instanceof Node) {
+                    $this->populateForNode($value, $log, $data);
+                } elseif ($value instanceof NodesSources) {
+                    $this->populateForNodesSources($value, $log, $data);
+                } elseif ('entity' === $key && $value instanceof PersistableInterface) {
+                    $log->setEntityClass($value::class);
+                    $log->setEntityId($value->getId());
 
-                        $texteable = ['getTitle', 'getName', '__toString'];
-                        foreach ($texteable as $method) {
-                            if (method_exists($value, $method)) {
-                                $data = array_merge(
-                                    $data,
-                                    [
-                                        'entity_title' => $value->{$method}()
-                                    ]
-                                );
-                                break;
-                            }
+                    $texteable = ['getTitle', 'getName', '__toString'];
+                    foreach ($texteable as $method) {
+                        if (method_exists($value, $method)) {
+                            $data = array_merge(
+                                $data,
+                                [
+                                    'entity_title' => $value->{$method}(),
+                                ]
+                            );
+                            break;
                         }
                     }
-                    if ($value instanceof \Exception) {
-                        $data = array_merge(
-                            $data,
-                            [
-                                'exception_class' => get_class($value),
-                                'message' => $value->getMessage()
-                            ]
-                        );
-                    }
-                    if ($value instanceof Request) {
-                        $data = array_merge(
-                            $data,
-                            [
-                                'uri' => $value->getUri(),
-                                'schemeHost' => $value->getSchemeAndHttpHost(),
-                            ]
-                        );
-                    }
-                    if ($key === 'request' && \is_array($value)) {
-                        $data = array_merge(
-                            $data,
-                            $value
-                        );
-                    }
-                    if (\is_string($value) && !empty($value) && !\is_numeric($key)) {
-                        $data = array_merge(
-                            $data,
-                            [$key => $value]
-                        );
-                    }
-                    if (\is_string($value) && !empty($value) && \in_array($key, ['user', 'username'])) {
-                        $log->setUsername($value);
-                    }
+                }
+                if ($value instanceof \Exception) {
+                    $data = array_merge(
+                        $data,
+                        [
+                            'exception_class' => $value::class,
+                            'message' => $value->getMessage(),
+                        ]
+                    );
+                }
+                if ($value instanceof Request) {
+                    $data = array_merge(
+                        $data,
+                        [
+                            'uri' => $value->getUri(),
+                            'schemeHost' => $value->getSchemeAndHttpHost(),
+                        ]
+                    );
+                }
+                if ('request' === $key && \is_array($value)) {
+                    $data = array_merge(
+                        $data,
+                        $value
+                    );
+                }
+                if (\is_string($value) && !empty($value) && !\is_numeric($key)) {
+                    $data = array_merge(
+                        $data,
+                        [$key => $value]
+                    );
+                }
+                if (\is_string($value) && !empty($value) && \in_array($key, ['user', 'username'])) {
+                    $log->setUsername($value);
                 }
             }
 
@@ -202,7 +219,7 @@ final class DoctrineHandler extends AbstractProcessingHandler
                                 'user_email' => $user->getEmail(),
                                 'user_public_name' => $user->getPublicName(),
                                 'user_picture_url' => $user->getPictureUrl(),
-                                'user_id' => $user->getId()
+                                'user_id' => $user->getId(),
                             ]
                         );
                     } else {
@@ -224,7 +241,7 @@ final class DoctrineHandler extends AbstractProcessingHandler
 
             $manager->persist($log);
             $manager->flush();
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             /*
              * Need to prevent SQL errors over throwing
              * if PDO has faulted
