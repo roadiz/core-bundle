@@ -19,7 +19,6 @@ final readonly class NodesSourcesBreadcrumbsFactory implements BreadcrumbsFactor
      * Parents realms deny to the current user are left out, with the same rules as
      * the repository reads. Publication is not checked, as in previous versions.
      */
-    #[\Override]
     public function create(?PersistableInterface $entity, bool $onlyVisible = true): ?BreadcrumbsInterface
     {
         if (!$entity instanceof NodesSources) {
@@ -32,7 +31,10 @@ final readonly class NodesSourcesBreadcrumbsFactory implements BreadcrumbsFactor
 
         $parents = [];
         while (null !== $entity = $entity->getParent()) {
-            if (!$onlyVisible || $entity->getNode()->isVisible()) {
+            if (
+                null !== $entity->getNode()
+                && (!$onlyVisible || $entity->getNode()->isVisible())
+            ) {
                 $parents[] = $entity;
             }
         }

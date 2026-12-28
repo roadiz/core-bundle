@@ -7,14 +7,14 @@ namespace RZ\Roadiz\CoreBundle\Tests\Api\Filter;
 use ApiPlatform\Doctrine\Orm\Util\QueryNameGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
+use Doctrine\Persistence\ManagerRegistry;
 use RZ\Roadiz\CoreBundle\Api\Filter\NotFilter;
 use RZ\Roadiz\CoreBundle\Entity\NodesSources;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
- * Covers RZ\Roadiz\CoreBundle\Api\Filter\NotFilter:32-59 (security audit finding L8):
- * a non-allowlisted property must not be usable to build a `NOT`/`NOT IN` predicate,
- * mirroring the isPropertyEnabled() guard already present in IntersectionFilter.
+ * A property missing from the filter allowlist must not be usable to build a `NOT`/`NOT IN`
+ * predicate, like the isPropertyEnabled() guard of IntersectionFilter.
  */
 final class NotFilterTest extends KernelTestCase
 {
@@ -32,12 +32,20 @@ final class NotFilterTest extends KernelTestCase
         return $em->createQueryBuilder()->select('o')->from(NodesSources::class, 'o');
     }
 
+    private function getManagerRegistry(): ManagerRegistry
+    {
+        /** @var ManagerRegistry $registry */
+        $registry = static::getContainer()->get('doctrine');
+
+        return $registry;
+    }
+
     public function testDisallowedPropertyIsIgnored(): void
     {
         $queryBuilder = $this->createQueryBuilder();
         $originalDql = $queryBuilder->getDQL();
 
-        $filter = new NotFilter(null, null, ['title' => null]);
+        $filter = new NotFilter($this->getManagerRegistry(), null, ['title' => null]);
         $filter->apply($queryBuilder, new QueryNameGenerator(), NodesSources::class, null, [
             'filters' => ['not' => ['metaTitle' => 'forbidden']],
         ]);
@@ -50,7 +58,7 @@ final class NotFilterTest extends KernelTestCase
     {
         $queryBuilder = $this->createQueryBuilder();
 
-        $filter = new NotFilter(null, null, ['title' => null]);
+        $filter = new NotFilter($this->getManagerRegistry(), null, ['title' => null]);
         $filter->apply($queryBuilder, new QueryNameGenerator(), NodesSources::class, null, [
             'filters' => ['not' => ['title' => 'excluded']],
         ]);

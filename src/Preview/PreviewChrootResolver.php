@@ -18,11 +18,12 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * is only visible inside the chroot, published content stays visible everywhere.
  *
  * The chroot comes from the `chroot_id` JWT claim, copied onto the security token
- * when the JWT is authenticated (see JwtChrootSubscriber).
+ * when the JWT is authenticated (see JwtChrootSubscriber). The claim is frozen until
+ * the JWT expires: a chroot change only applies to JWTs issued afterward.
  */
 final readonly class PreviewChrootResolver
 {
-    public const string CLAIM = 'chroot_id';
+    public const CLAIM = 'chroot_id';
 
     public function __construct(
         private PreviewResolverInterface $previewResolver,
@@ -67,11 +68,11 @@ final readonly class PreviewChrootResolver
     }
 
     /**
-     * Same rule as isPreviewable(). Call it after the preview status condition.
+     * Call it after the preview status condition.
      *
      * @param string      $nodeAlias        alias of the Node entity in the query
      * @param string|null $publishedAtField publication date field of the NodesSources entity the query reads; without
-     *                                      it, nodes outside the chroot need at least one published node-source
+     *                                      it, nodes outside the chroot need at least one node-source which is not scheduled
      */
     public function restrictQueryBuilder(QueryBuilder $qb, string $nodeAlias, ?string $publishedAtField = null): void
     {
@@ -101,9 +102,14 @@ final readonly class PreviewChrootResolver
     public function isPreviewable(NodesSources $nodeSource): bool
     {
         $nodeIds = $this->getPreviewableNodeIds();
+        if (null === $nodeIds) {
+            return true;
+        }
+        $publishedAt = $nodeSource->getPublishedAt();
+        if ($nodeSource->getNode()->isPublished() && null !== $publishedAt && $publishedAt <= new \DateTime()) {
+            return true;
+        }
 
-        return null === $nodeIds
-            || $nodeSource->isPublished()
-            || \in_array($nodeSource->getNode()->getId(), $nodeIds, true);
+        return \in_array($nodeSource->getNode()->getId(), $nodeIds, true);
     }
 }

@@ -25,7 +25,6 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\String\UnicodeString;
-use Symfony\Component\Translation\LocaleSwitcher;
 
 final class GetWebResponseByPathController extends AbstractController
 {
@@ -37,12 +36,11 @@ final class GetWebResponseByPathController extends AbstractController
         private readonly PreviewResolverInterface $previewResolver,
         private readonly ApiResourceOperationNameGenerator $apiResourceOperationNameGenerator,
         private readonly LoggerInterface $logger,
-        private readonly LocaleSwitcher $localeSwitcher,
         private readonly PreviewChrootResolver $previewChrootResolver,
     ) {
     }
 
-    public function __invoke(?Request $request): WebResponseInterface
+    public function __invoke(?Request $request): ?WebResponseInterface
     {
         try {
             if (
@@ -62,7 +60,7 @@ final class GetWebResponseByPathController extends AbstractController
                 'path' => (string) $request->query->get('path'),
             ]);
 
-            $resourceClass = $resource::class;
+            $resourceClass = get_class($resource);
             $isNodeSource = $resource instanceof NodesSources;
 
             try {
@@ -81,7 +79,7 @@ final class GetWebResponseByPathController extends AbstractController
                  */
                 if ($operation instanceof HttpOperation && $isNodeSource) {
                     $operation = $operation->withCacheHeaders([
-                        ...($operation->getCacheHeaders() ?? []),
+                        ...$operation->getCacheHeaders(),
                         'shared_max_age' => $resource->getNode()->getTtl() * 60,
                     ]);
                 }
@@ -99,16 +97,6 @@ final class GetWebResponseByPathController extends AbstractController
             if ($isNodeSource) {
                 $request->attributes->set('_translation', $resource->getTranslation());
                 $request->attributes->set('_locale', $resource->getTranslation()->getPreferredLocale());
-            }
-
-            /*
-             * The resource is resolved after kernel.request: LocaleAwareListener has already set
-             * every locale-aware service (translator, Gedmo translatable bridges…) on the default locale.
-             */
-            $locale = $request->attributes->get('_locale');
-            if (\is_string($locale) && '' !== $locale) {
-                $request->setLocale($locale);
-                $this->localeSwitcher->setLocale($locale);
             }
 
             $data = $this->webResponseDataTransformer->transform($resource, WebResponseInterface::class);
@@ -176,11 +164,11 @@ final class GetWebResponseByPathController extends AbstractController
 
         // Set translation and locale to be used in Request context
         if (null !== $resourceInfo->getTranslation()) {
-            $request?->attributes->set('_translation', $resourceInfo->getTranslation());
+            $request->attributes->set('_translation', $resourceInfo->getTranslation());
         }
 
         if (null !== $resourceInfo->getLocale()) {
-            $request?->attributes->set('_locale', $resourceInfo->getLocale());
+            $request->attributes->set('_locale', $resourceInfo->getLocale());
         }
 
         /*
@@ -190,7 +178,8 @@ final class GetWebResponseByPathController extends AbstractController
     }
 
     /**
-     * The target of a redirection is not served when its own path is not: same rules as NodesSourcesPathResolver.
+     * The target of a redirection is not served when its own path is not: same rules as NodesSourcesPathResolver,
+     * except that a target without publication date is still served.
      */
     private function isServedByItsOwnPath(NodesSources $nodeSource): bool
     {
@@ -201,16 +190,15 @@ final class GetWebResponseByPathController extends AbstractController
             return $nodeSource->getNode()->getStatus()->value <= NodeStatus::PUBLISHED->value;
         }
 
-        return $nodeSource->isPublished() && $nodeSource->getTranslation()->isAvailable();
+        return $nodeSource->getNode()->isPublished()
+            && (null === $nodeSource->getPublishedAt() || $nodeSource->getPublishedAt() <= new \DateTime())
+            && $nodeSource->getTranslation()->isAvailable();
     }
 
     protected function addResourceToCacheTags(?Request $request, PersistableInterface $resource): void
     {
         if (null !== $request) {
             $iri = $this->iriConverter->getIriFromResource($resource);
-            if (null === $iri) {
-                return;
-            }
             $request->attributes->set('_resources', $request->attributes->get('_resources', []) + [$iri => $iri]);
         }
     }

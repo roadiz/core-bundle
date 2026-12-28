@@ -9,15 +9,13 @@ use Doctrine\ORM\Event\PreUpdateEventArgs;
 use Doctrine\ORM\Events;
 use Psr\Log\LoggerInterface;
 use RZ\Roadiz\CoreBundle\Entity\User;
-use RZ\Roadiz\CoreBundle\Notifier\EmailChangedNotification;
-use Symfony\Component\Notifier\NotifierInterface;
-use Symfony\Component\Notifier\Recipient\Recipient;
+use RZ\Roadiz\CoreBundle\Mailer\EmailManagerFactory;
 use Symfony\Contracts\Service\ResetInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Warn the previous address owner whenever a user email changes, whoever changes it.
- * Notifications are sent only once the flush succeeded.
+ * Notifications are sent only once the flush succeeded. They never show the new address.
  */
 #[AsDoctrineListener(event: Events::onFlush)]
 #[AsDoctrineListener(event: Events::preUpdate)]
@@ -30,7 +28,7 @@ final class UserEmailChangedNotificationSubscriber implements ResetInterface
     private array $pending = [];
 
     public function __construct(
-        private readonly NotifierInterface $notifier,
+        private readonly EmailManagerFactory $emailManagerFactory,
         private readonly TranslatorInterface $translator,
         private readonly LoggerInterface $logger,
     ) {
@@ -55,7 +53,7 @@ final class UserEmailChangedNotificationSubscriber implements ResetInterface
         // The previous username: it may be the new email (signup accounts) when both change together.
         $username = $event->hasChangedField('username')
             ? (string) $event->getOldValue('username')
-            : (string) $user->getUsername();
+            : $user->getUsername();
         $this->pending[] = [$user, $oldEmail, $username];
     }
 
@@ -67,12 +65,17 @@ final class UserEmailChangedNotificationSubscriber implements ResetInterface
 
         foreach ($pending as [$user, $oldEmail, $username]) {
             try {
-                $this->notifier->send(new EmailChangedNotification(
-                    $user,
-                    $username,
-                    $changedAt,
-                    $this->translator->trans('email.changed.notification', locale: $user->getLocale()),
-                ), new Recipient($oldEmail));
+                $emailManager = $this->emailManagerFactory->create();
+                $emailManager->setAssignation([
+                    'username' => $username,
+                    'changedAt' => $changedAt,
+                    'locale' => $user->getLocale(),
+                ]);
+                $emailManager->setEmailTemplate('@RoadizCore/email/users/email_changed_email.html.twig');
+                $emailManager->setEmailPlainTextTemplate('@RoadizCore/email/users/email_changed_email.txt.twig');
+                $emailManager->setSubject($this->translator->trans('email.changed.notification', locale: $user->getLocale()));
+                $emailManager->setReceiver($oldEmail);
+                $emailManager->send();
             } catch (\Exception $e) {
                 // Silent error not to break the email update if mailer is not configured
                 $this->logger->error('Unable to send email changed notification', [

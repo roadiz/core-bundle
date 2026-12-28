@@ -28,7 +28,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 )]
 final class DocumentPrivateDerivativesCommand extends Command
 {
-    private const int BATCH_SIZE = 50;
+    private const BATCH_SIZE = 50;
 
     public function __construct(
         private readonly DocumentRepository $documentRepository,

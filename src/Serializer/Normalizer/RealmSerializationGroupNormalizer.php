@@ -23,12 +23,12 @@ final class RealmSerializationGroupNormalizer implements NormalizerInterface, No
      * Holds the object id of the node-source being normalized: nested node-sources
      * share the context and must be evaluated for their own realms.
      */
-    private const string ALREADY_CALLED = 'REALM_SERIALIZER_NORMALIZER_ALREADY_CALLED';
+    private const ALREADY_CALLED = 'REALM_SERIALIZER_NORMALIZER_ALREADY_CALLED';
     /**
      * Serialization groups granted to the node-source being normalized, to be taken
      * back from the context of its nested node-sources.
      */
-    private const string GRANTED_GROUPS = 'REALM_SERIALIZER_NORMALIZER_GRANTED_GROUPS';
+    private const GRANTED_GROUPS = 'REALM_SERIALIZER_NORMALIZER_GRANTED_GROUPS';
 
     public function __construct(
         private readonly Security $security,
@@ -37,7 +37,6 @@ final class RealmSerializationGroupNormalizer implements NormalizerInterface, No
     ) {
     }
 
-    #[\Override]
     public function supportsNormalization(mixed $data, ?string $format = null, array $context = []): bool
     {
         if (!$data instanceof NodesSources) {
@@ -51,7 +50,6 @@ final class RealmSerializationGroupNormalizer implements NormalizerInterface, No
         return $this->realmResolver->hasRealmsWithSerializationGroup();
     }
 
-    #[\Override]
     public function getSupportedTypes(?string $format): array
     {
         return [
@@ -59,14 +57,16 @@ final class RealmSerializationGroupNormalizer implements NormalizerInterface, No
         ];
     }
 
-    #[\Override]
-    public function normalize(mixed $data, ?string $format = null, array $context = []): array|string|int|float|bool|\ArrayObject|null
+    /**
+     * @return array|string|int|float|bool|\ArrayObject|null
+     */
+    public function normalize(mixed $object, ?string $format = null, array $context = []): mixed
     {
         $this->stopwatch->start('realm-serialization-group-normalizer', 'serializer');
         $incomingGroups = array_values((array) ($context['groups'] ?? []));
         $groups = array_values(array_diff($incomingGroups, $context[self::GRANTED_GROUPS] ?? []));
         $grantedGroups = [];
-        foreach ($this->getAuthorizedRealmsForObject($data) as $realm) {
+        foreach ($this->getAuthorizedRealmsForObject($object) as $realm) {
             $group = $realm->getSerializationGroup();
             if (!empty($group) && !\in_array($group, $groups, true)) {
                 $groups[] = $grantedGroups[] = $group;
@@ -93,10 +93,10 @@ final class RealmSerializationGroupNormalizer implements NormalizerInterface, No
             self::GRANTED_GROUPS,
         ]));
         $context[self::GRANTED_GROUPS] = $grantedGroups;
-        $context[self::ALREADY_CALLED] = spl_object_id($data);
+        $context[self::ALREADY_CALLED] = spl_object_id($object);
         $this->stopwatch->stop('realm-serialization-group-normalizer');
 
-        return $this->normalizer->normalize($data, $format, $context);
+        return $this->normalizer->normalize($object, $format, $context);
     }
 
     /**
@@ -106,6 +106,8 @@ final class RealmSerializationGroupNormalizer implements NormalizerInterface, No
     {
         $realms = $this->realmResolver->getRealmsWithSerializationGroup($object->getNode());
 
-        return array_filter($realms, fn (RealmInterface $realm) => $this->security->isGranted(RealmVoter::READ, $realm));
+        return array_filter($realms, function (RealmInterface $realm) {
+            return $this->security->isGranted(RealmVoter::READ, $realm);
+        });
     }
 }

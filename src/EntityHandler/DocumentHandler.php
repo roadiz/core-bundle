@@ -38,10 +38,10 @@ final class DocumentHandler extends AbstractHandler
      */
     public function getDownloadResponse(bool $asAttachment = true): StreamedResponse
     {
-        if ($this->getDocument()->isLocal()) {
-            $documentPath = $this->getDocument()->getMountPath();
+        if ($this->document->isLocal()) {
+            $documentPath = $this->document->getMountPath();
 
-            if (null !== $documentPath && $this->documentStorage->fileExists($documentPath)) {
+            if ($this->documentStorage->fileExists($documentPath)) {
                 $mimeType = $this->documentStorage->mimeType($documentPath);
                 $headers = [
                     'Content-Type' => $mimeType,
@@ -51,7 +51,7 @@ final class DocumentHandler extends AbstractHandler
                 // Only passive types may be rendered inline: anything able to run scripts
                 // (HTML, SVG, XML…) is always downloaded, in a sandbox.
                 if ($asAttachment || !self::isPassiveMimeType($mimeType)) {
-                    $headers['Content-disposition'] = 'attachment; filename="'.basename($this->getDocument()->getFilename()).'"';
+                    $headers['Content-disposition'] = 'attachment; filename="'.basename($this->document->getFilename()).'"';
                     $headers['Content-Security-Policy'] = 'sandbox';
                 }
 
@@ -98,9 +98,9 @@ final class DocumentHandler extends AbstractHandler
         return $repository->findByDocumentAndTranslation($this->document);
     }
 
-    public function getDocument(): DocumentInterface
+    public function getDocument(): ?DocumentInterface
     {
-        return $this->document ?? throw new \RuntimeException('No document is set in DocumentHandler.');
+        return $this->document;
     }
 
     /**

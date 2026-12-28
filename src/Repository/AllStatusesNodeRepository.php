@@ -10,13 +10,11 @@ use RZ\Roadiz\CoreBundle\Entity\User;
 
 final class AllStatusesNodeRepository extends NodeRepository
 {
-    #[\Override]
     public function isDisplayingNotPublishedNodes(): bool
     {
         return true;
     }
 
-    #[\Override]
     public function isDisplayingAllNodesStatuses(): bool
     {
         return true;

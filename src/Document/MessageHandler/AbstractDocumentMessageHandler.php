@@ -10,15 +10,17 @@ use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use RZ\Roadiz\CoreBundle\Document\Message\AbstractDocumentMessage;
 use RZ\Roadiz\Documents\Models\DocumentInterface;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 use Symfony\Contracts\Service\Attribute\Required;
 
+#[AsMessageHandler]
 abstract class AbstractDocumentMessageHandler
 {
     /** A document that ended the worker this many times (memory exhausted, killed container…) is given up. */
-    private const int MAX_CRASHES = 2;
+    private const MAX_CRASHES = 2;
     // Longer than the delay after which transports deliver again the message of a lost worker (1 hour by default).
-    private const int CRASHES_TTL = 86400;
+    private const CRASHES_TTL = 86400;
 
     private ?CacheItemPoolInterface $crashCache = null;
 

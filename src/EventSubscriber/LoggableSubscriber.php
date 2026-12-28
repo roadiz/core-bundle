@@ -9,7 +9,7 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 
 /**
- * @deprecated since 2.7.62, the loggable listener reads the current user at flush time
+ * @deprecated since 2.5.64, the loggable listener reads the current user at flush time
  *             (RZ\Roadiz\CoreBundle\Doctrine\Loggable\LoggableListener). Will be removed in 3.0.
  */
 final readonly class LoggableSubscriber implements EventSubscriberInterface
@@ -19,7 +19,7 @@ final readonly class LoggableSubscriber implements EventSubscriberInterface
      */
     public function __construct()
     {
-        trigger_deprecation('roadiz/core-bundle', '2.7.62', 'The "%s" class is deprecated, "%s" reads the current user at flush time.', self::class, LoggableListener::class);
+        trigger_deprecation('roadiz/core-bundle', '2.5.64', 'The "%s" class is deprecated, "%s" reads the current user at flush time.', self::class, LoggableListener::class);
     }
 
     public function onKernelRequest(RequestEvent $event): void
