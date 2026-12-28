@@ -15,20 +15,22 @@ use RZ\Roadiz\CoreBundle\Realm\RealmResolverInterface;
 use RZ\Roadiz\CoreBundle\Repository\NodesSourcesRepository;
 use Symfony\Bundle\SecurityBundle\Security;
 
-final class AttributeValueRealmExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface
+final readonly class AttributeValueRealmExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface
 {
     public function __construct(
-        private readonly Security $security,
-        private readonly RealmResolverInterface $realmResolver,
-        private readonly NodesSourcesRepository $nodesSourcesRepository,
+        private Security $security,
+        private RealmResolverInterface $realmResolver,
+        private NodesSourcesRepository $nodesSourcesRepository,
     ) {
     }
 
+    #[\Override]
     public function applyToCollection(QueryBuilder $queryBuilder, QueryNameGeneratorInterface $queryNameGenerator, string $resourceClass, ?Operation $operation = null, array $context = []): void
     {
         $this->addWhere($queryBuilder, $resourceClass);
     }
 
+    #[\Override]
     public function applyToItem(QueryBuilder $queryBuilder, QueryNameGeneratorInterface $queryNameGenerator, string $resourceClass, array $identifiers, ?Operation $operation = null, array $context = []): void
     {
         $this->addWhere($queryBuilder, $resourceClass);

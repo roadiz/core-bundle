@@ -21,13 +21,14 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * Not done in NodeUrlMatcher: routing runs before the firewall, so role and user realms
  * could not see the authenticated token yet.
  */
-final class NodesSourcesRealmSubscriber implements EventSubscriberInterface
+final readonly class NodesSourcesRealmSubscriber implements EventSubscriberInterface
 {
     public function __construct(
-        private readonly RealmResolverInterface $realmResolver
+        private RealmResolverInterface $realmResolver,
     ) {
     }
 
+    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [

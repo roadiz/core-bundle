@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace RZ\Roadiz\CoreBundle\Doctrine\EventSubscriber;
 
 use ApiPlatform\HttpCache\PurgerInterface;
-use ApiPlatform\Api\IriConverterInterface;
+use ApiPlatform\Metadata\IriConverterInterface;
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
 use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\ORM\Event\PostFlushEventArgs;
@@ -41,7 +41,7 @@ use Symfony\Contracts\Service\ResetInterface;
 #[AsDoctrineListener(event: Events::postFlush)]
 final class RealmCacheInvalidationSubscriber implements ResetInterface
 {
-    private const PROTECTION_FIELDS = ['behaviour', 'type', 'roleEntity', 'plainPassword', 'serializationGroup'];
+    private const array PROTECTION_FIELDS = ['behaviour', 'type', 'role', 'plainPassword', 'serializationGroup'];
 
     private bool $realmsChanged = false;
     /** @var array<int|string, int|string> */
@@ -130,16 +130,13 @@ final class RealmCacheInvalidationSubscriber implements ResetInterface
 
     /**
      * Realm nodes written or removed in bulk SQL, without entities, raise no Doctrine event: their writer
-     * reports their nodes here. During a flush, they are purged and RealmNodesBulkWrittenEvent dispatched
-     * after it, with the flushed ones; otherwise at once.
+     * reports their nodes here. During a flush, realm decisions are invalidated, these nodes purged and
+     * RealmNodesBulkWrittenEvent dispatched after it, with the flushed ones; otherwise at once.
      *
      * @param array<int> $nodeIds
      */
     public function purgeNodes(array $nodeIds, bool $flushing = false): void
     {
-        if ([] === $nodeIds) {
-            return;
-        }
         if ($flushing) {
             $this->realmsChanged = true;
             foreach ($nodeIds as $nodeId) {
@@ -150,14 +147,19 @@ final class RealmCacheInvalidationSubscriber implements ResetInterface
             return;
         }
         $this->cache->invalidateTags([RealmResolver::CACHE_TAG]);
-        foreach (array_chunk(array_values($nodeIds), max(1, $this->batchSize)) as $chunk) {
-            $this->purgeNodeSources([], $chunk);
+        // The realm nodes are written already: a failed purge must not fail their writer.
+        try {
+            foreach (array_chunk(array_values($nodeIds), max(1, $this->batchSize)) as $chunk) {
+                $this->purgeNodeSources([], $chunk);
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->error($exception->getMessage());
         }
         $this->dispatchBulkWritten(array_values(array_unique($nodeIds)));
     }
 
     /**
-     * Its listeners (search index) must not fail the writer: the realm nodes are written already.
+     * Its listeners (search index) must not fail the writer either: the realm nodes are written already.
      *
      * @param list<int> $nodeIds
      */
@@ -243,6 +245,7 @@ final class RealmCacheInvalidationSubscriber implements ResetInterface
         }
     }
 
+    #[\Override]
     public function reset(): void
     {
         $this->realmsChanged = false;

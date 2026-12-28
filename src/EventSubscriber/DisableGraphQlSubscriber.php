@@ -14,7 +14,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * Matches on the controller, not the route name, to cover routes declared by projects too
  * (GraphQL entrypoint, GraphiQL and GraphQL Playground), whatever the project configuration.
  */
-final class DisableGraphQlSubscriber implements EventSubscriberInterface
+final readonly class DisableGraphQlSubscriber implements EventSubscriberInterface
 {
     public function onKernelRequest(RequestEvent $event): void
     {
@@ -35,6 +35,7 @@ final class DisableGraphQlSubscriber implements EventSubscriberInterface
         }
     }
 
+    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [

@@ -7,15 +7,17 @@ namespace RZ\Roadiz\CoreBundle\Doctrine\ORM\Filter;
 use RZ\Roadiz\CoreBundle\Doctrine\Event\QueryBuilder\QueryBuilderBuildEvent;
 use RZ\Roadiz\CoreBundle\Doctrine\ORM\SimpleQueryBuilder;
 use RZ\Roadiz\CoreBundle\Entity\Node;
+use RZ\Roadiz\CoreBundle\Enum\NodeStatus;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
  * Node criterion `publishedOrId => array<int>`: keeps published nodes and nodes whose id is listed.
  */
-final class NodePublishedOrIdFilter implements EventSubscriberInterface
+final readonly class NodePublishedOrIdFilter implements EventSubscriberInterface
 {
-    public const PARAMETER = 'publishedOrId';
+    public const string PARAMETER = 'publishedOrId';
 
+    #[\Override]
     public static function getSubscribedEvents(): array
     {
         return [
@@ -37,8 +39,8 @@ final class NodePublishedOrIdFilter implements EventSubscriberInterface
         $qb = $event->getQueryBuilder();
         // Ids are bound by the repository under the criterion parameter key.
         $qb->andWhere($qb->expr()->orX(
-            $qb->expr()->eq($rootAlias . '.status', Node::PUBLISHED),
-            $qb->expr()->in($rootAlias . '.id', ':' . $simpleQB->getParameterKey(self::PARAMETER))
+            $qb->expr()->eq($rootAlias.'.status', NodeStatus::PUBLISHED->value),
+            $qb->expr()->in($rootAlias.'.id', ':'.$simpleQB->getParameterKey(self::PARAMETER))
         ));
     }
 }

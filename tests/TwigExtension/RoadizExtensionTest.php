@@ -7,32 +7,47 @@ namespace RZ\Roadiz\CoreBundle\Tests\TwigExtension;
 use PHPUnit\Framework\TestCase;
 use RZ\Roadiz\CoreBundle\TwigExtension\RoadizExtension;
 
-/**
- * The main color setting is printed as is in stylesheets, it must be a CSS color.
- */
 final class RoadizExtensionTest extends TestCase
 {
     /**
-     * @dataProvider colorProvider
+     * @dataProvider provideSafeValues
      */
-    public function testIsSafeCssColorValue(?string $value, bool $expected): void
+    public function testSafeCssColorValuesAreAccepted(string $value): void
     {
-        self::assertSame($expected, RoadizExtension::isSafeCssColorValue($value));
+        $this->assertTrue(RoadizExtension::isSafeCssColorValue($value));
+    }
+
+    public static function provideSafeValues(): array
+    {
+        return [
+            ['#d43ed1'],
+            ['#fff'],
+            ['red'],
+            ['rebeccapurple'],
+            ['rgb(220, 20, 60)'],
+            ['rgba(220, 20, 60, 0.5)'],
+            ['hsl(348deg 83% 47%)'],
+        ];
     }
 
     /**
-     * @return iterable<string, array{string|null, bool}>
+     * @dataProvider provideUnsafeValues
      */
-    public static function colorProvider(): iterable
+    public function testUnsafeCssColorValuesAreRejected(?string $value): void
     {
-        yield 'hexadecimal' => ['#d43ed1', true];
-        yield 'name' => ['rebeccapurple', true];
-        yield 'rgba()' => ['rgba(220, 20, 60, 0.5)', true];
-        yield 'hsl()' => ['hsl(348deg 83% 47%)', true];
-        yield 'no value' => [null, false];
-        yield 'empty' => ['', false];
-        yield 'more than a color' => ['red; color: blue', false];
-        yield 'tag' => ['red</style>', false];
-        yield 'quote' => ["red'", false];
+        $this->assertFalse(RoadizExtension::isSafeCssColorValue($value));
+    }
+
+    public static function provideUnsafeValues(): array
+    {
+        return [
+            [null],
+            [''],
+            ['red;}</style><script>alert(1)</script>'],
+            ['"><script>alert(1)</script>'],
+            ["red'; alert(1); '"],
+            ['red}</style>'],
+            ['red\\3c script\\3e'],
+        ];
     }
 }

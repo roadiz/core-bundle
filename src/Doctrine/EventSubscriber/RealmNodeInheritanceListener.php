@@ -17,9 +17,9 @@ use RZ\Roadiz\CoreBundle\Realm\RealmNodeInheritance;
  * Runs before other onFlush listeners, so that they see the realm nodes it schedules.
  */
 #[AsDoctrineListener(event: Events::onFlush, priority: 10)]
-final class RealmNodeInheritanceListener
+final readonly class RealmNodeInheritanceListener
 {
-    public function __construct(private readonly RealmNodeInheritance $realmNodeInheritance)
+    public function __construct(private RealmNodeInheritance $realmNodeInheritance)
     {
     }
 

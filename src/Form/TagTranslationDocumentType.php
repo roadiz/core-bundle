@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace RZ\Roadiz\CoreBundle\Form;
 
 use Doctrine\Persistence\ManagerRegistry;
-use RZ\Roadiz\CoreBundle\Form\DataTransformer\TagTranslationDocumentsTransformer;
 use RZ\Roadiz\CoreBundle\Entity\TagTranslation;
 use RZ\Roadiz\CoreBundle\Entity\TagTranslationDocuments;
+use RZ\Roadiz\CoreBundle\Form\DataTransformer\TagTranslationDocumentsTransformer;
 use RZ\Roadiz\CoreBundle\Security\Authorization\Voter\DocumentVoter;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\CollectionType;
@@ -18,42 +18,28 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
-/**
- * @package RZ\Roadiz\CoreBundle\Form\NodeSource
- */
-class TagTranslationDocumentType extends AbstractType
+final class TagTranslationDocumentType extends AbstractType
 {
-    protected ManagerRegistry $managerRegistry;
-
-    /**
-     * @param ManagerRegistry $managerRegistry
-     */
     public function __construct(
-        ManagerRegistry $managerRegistry,
-        private readonly AuthorizationCheckerInterface $authorizationChecker
+        private readonly ManagerRegistry $managerRegistry,
+        private readonly AuthorizationCheckerInterface $authorizationChecker,
     ) {
-        $this->managerRegistry = $managerRegistry;
     }
 
-    /**
-     * @param FormBuilderInterface $builder
-     * @param array $options
-     */
+    #[\Override]
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder->addEventListener(
             FormEvents::POST_SUBMIT,
-            [$this, 'onPostSubmit']
+            $this->onPostSubmit(...)
         );
         $builder->addModelTransformer(new TagTranslationDocumentsTransformer(
-            $this->managerRegistry->getManagerForClass(TagTranslationDocuments::class),
+            $this->managerRegistry->getManagerForClass(TagTranslationDocuments::class) ?? throw new \RuntimeException('No manager found for TagTranslationDocuments class.'),
             $options['tagTranslation']
         ));
     }
 
-    /**
-     * @param OptionsResolver $resolver
-     */
+    #[\Override]
     public function configureOptions(OptionsResolver $resolver): void
     {
         $resolver->setDefaults([
@@ -67,26 +53,20 @@ class TagTranslationDocumentType extends AbstractType
         $resolver->setAllowedTypes('tagTranslation', [TagTranslation::class]);
     }
 
-    /**
-     * {@inheritdoc}
-     */
+    #[\Override]
     public function getBlockPrefix(): string
     {
         return 'documents';
     }
 
-    /**
-     * @inheritDoc
-     */
-    public function getParent(): ?string
+    #[\Override]
+    public function getParent(): string
     {
         return CollectionType::class;
     }
 
     /**
      * Delete existing document association.
-     *
-     * @param FormEvent $event
      */
     public function onPostSubmit(FormEvent $event): void
     {
@@ -98,7 +78,7 @@ class TagTranslationDocumentType extends AbstractType
         foreach ($event->getForm()->getData() ?? [] as $tagTranslationDocument) {
             $document = $tagTranslationDocument->getDocument();
             if (!\in_array($document, $existingDocuments, true) && !$this->authorizationChecker->isGranted(DocumentVoter::ATTACH, $document)) {
-                throw new AccessDeniedException('Document #' . $document->getId() . ' cannot be attached.');
+                throw new AccessDeniedException('Document #'.$document->getId().' cannot be attached.');
             }
         }
 
